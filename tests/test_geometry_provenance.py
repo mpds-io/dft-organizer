@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from dft_organizer import phonon_utils as pu
 
 
@@ -107,7 +109,7 @@ def test_manual_calcfunction_transform(monkeypatch):
 def test_same_engine_workchain_creator(monkeypatch):
     optimizer = SimpleNamespace(
         pk=40,
-        process_type="aiida.workflows:reoptimize.fleur.cgd",
+        process_type="aiida.workflows:reoptimize.CDGFleurSCFOptimizer",
         label="",
         exit_status=0,
     )
@@ -157,6 +159,7 @@ def test_relax_calc_creator_with_relax_chain_is_yes(monkeypatch):
         pk=60,
         process_type="aiida.workflows:abacus.relax",
         label="Si/227 - optimization",
+        exit_status=0,
         caller=None,
     )
     base_wc = SimpleNamespace(
@@ -206,3 +209,75 @@ def test_unprovenanced_copy_with_optimizer_in_caller_is_questionable(monkeypatch
     assert result["geometry_source"].startswith("unprovenanced copy:")
     assert "CDGFleurSCFOptimizer" in result["geometry_source"]
     assert "no provenance link" in result["geometry_source"]
+
+
+@pytest.mark.parametrize("flag", [True, "optimise"])
+def test_requested_optimization_without_creator_is_questionable(monkeypatch, flag):
+    def unexpected_load(pk):
+        pytest.fail(f"Unnecessary load_node({pk})")
+
+    monkeypatch.setattr("aiida.orm.load_node", unexpected_load)
+    structure = SimpleNamespace(pk=20, creator=None)
+    calc = _phonon_node(
+        "aiida.calculations:crystal_dft.parallel",
+        structure,
+        incoming=[_link("workchain_options", _options_node(flag))],
+    )
+
+    result = pu.classify_geometry_provenance(calc.pk, node=calc)
+
+    assert result["geometry_optimized"] == "questionable"
+    assert f"optimize_structure={flag!r}" in result["geometry_source"]
+
+
+@pytest.mark.parametrize("exit_status", [0, 400, None])
+@pytest.mark.parametrize("process", ["abacus.base", "abacus.relax"])
+def test_workchain_creator_requires_successful_optimization(process, exit_status):
+    creator = SimpleNamespace(
+        pk=40,
+        process_type=f"aiida.workflows:{process}",
+        label="",
+        exit_status=exit_status,
+    )
+    structure = SimpleNamespace(pk=41, creator=creator)
+    wc = _phonon_node("aiida.workflows:phonopy.abacus", structure)
+
+    result = pu.classify_geometry_provenance(wc.pk, node=wc)
+
+    if process == "abacus.relax" and exit_status == 0:
+        assert result["geometry_optimized"] == "yes"
+    else:
+        assert result["geometry_optimized"] == "questionable"
+
+
+
+@pytest.mark.parametrize("exit_status", [0, 400])
+def test_fleur_relax_output_checks_caller_status(exit_status):
+    relax = SimpleNamespace(
+        pk=40, process_type="aiida.workflows:fleur.relax", exit_status=exit_status
+    )
+    creator = SimpleNamespace(
+        pk=41,
+        process_type="aiida_fleur.workflows.relax.create_relax_result_node",
+        exit_status=0,
+        caller=relax,
+    )
+    structure = SimpleNamespace(pk=42, creator=creator)
+    wc = _phonon_node("aiida.workflows:phonopy.fleur", structure)
+
+    result = pu.classify_geometry_provenance(wc.pk, node=wc)
+
+    assert result["geometry_optimized"] == ("yes" if exit_status == 0 else "questionable")
+
+
+def test_crystal_parameters_take_precedence_over_label():
+    creator = _optgeom_calc()
+    creator.inputs = SimpleNamespace(
+        parameters=SimpleNamespace(get_dict=lambda: {"geometry": {}})
+    )
+    structure = SimpleNamespace(pk=10, creator=creator)
+    calc = _phonon_node("aiida.calculations:crystal_dft.parallel", structure)
+
+    assert pu.classify_geometry_provenance(calc.pk, node=calc)["geometry_optimized"] == (
+        "questionable"
+    )
