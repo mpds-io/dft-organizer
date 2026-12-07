@@ -2,19 +2,19 @@
 
 Scans AiiDA for FLEUR, ABACUS and CRYSTAL phonon results, keeps only the
 allowlisted compounds, and writes phonon_summary_<timestamp>.csv/json via
-the standard reporting pipeline. Duplicate runs collapse to the latest
-successful one per (formula, engine).
+the standard reporting pipeline. The CSV keeps one result per formula and
+engine. The JSON includes all selected runs.
 
-Two campaign nodes need special handling. The YAlO3/62 ABACUS baseline
-(pk 137662) predates the force-order fix, so its force constants are taken
-from the corrected audit npz given via --yalo3-fc. The MgO/225 ABACUS run
-(pk 141508) stored compact force constants, which the summary path rejects,
-so they are symmetrized to the full form first.
+The YAlO3/62 ABACUS baseline (campaign pk 137662) predates the force-order
+fix. If that node is selected, supply the replacement matrix via --yalo3-fc
+and its audit via --yalo3-audit. The audit must contain one corrected entry
+binding the source UUID, NPZ path and SHA-256 checksum. Regenerate older
+audits without a checksum from the archived force calculations.
 
-The CaTiO3/62 FLEUR reference exists only as the manual October force set
-(pks 136166/136167), assembled by hand from converged FLEUR SCFs on the
-same structure and displacement grid as the ABACUS phase. The regular FLEUR
-workchain scan does not see it, so its row is built from that data directly.
+The MgO/225 ABACUS reference (campaign pk 141508) uses a full replacement
+matrix generated from its stored PhonopyData. The CaTiO3/62 FLEUR reference
+(campaign pks 136166/136167) is assembled separately from the manual October
+force set. These special cases are identified by UUID in the active profile.
 
 Usage:
     python scripts/build_phonon_table_all_engines.py \
@@ -22,7 +22,7 @@ Usage:
 
 Input:
     AiiDA database (active profile) and, when the YAlO3 baseline is in
-    range, the corrected force constants npz from the campaign audit.
+    range, the corrected force constants NPZ and audit JSON.
 
 Output:
     phonon_summary_<timestamp>.csv and phonon_summary_<timestamp>.json
@@ -56,14 +56,13 @@ COMPOUNDS = [
 ]
 FROM_DATE = "2026-08-01"
 YALO3_UUID = "500a10b7-9019-4bf3-be17-9ca1d2a56b20"
-MGO_PK = 141508
-CATIO3_PHONOPY_PK = 136166
-CATIO3_FC_PK = 136167
+MGO_UUID = "fc172580-d5ee-4112-9328-a390b48b5814"
+CATIO3_PHONOPY_UUID = "bf981902-b1b1-4cba-ac37-5dffdb74ecfe"
+CATIO3_FC_UUID = "e1a1f2a0-b654-4966-897f-18da11e11709"
 
 
-def manual_catio3_fleur_row(t_max, t_step, t_min, method, t_eval):
+def manual_catio3_fleur_row(phonopy_data, fc_node, t_max, t_step, t_min, method, t_eval):
     """Summary row for the manual October FLEUR CaTiO3/62 force set."""
-    from aiida.orm import load_node
     from ase.geometry import cell_to_cellpar
     from phonopy import Phonopy
 
@@ -77,7 +76,7 @@ def manual_catio3_fleur_row(t_max, t_step, t_min, method, t_eval):
         integrate_frequencies,
     )
 
-    inst = load_node(CATIO3_PHONOPY_PK).get_phonopy_instance()
+    inst = phonopy_data.get_phonopy_instance()
     inst.produce_force_constants()
     unitcell = inst.unitcell
 
@@ -95,7 +94,6 @@ def manual_catio3_fleur_row(t_max, t_step, t_min, method, t_eval):
     ph.run_qpoints([[0.0, 0.0, 0.0]])
     gamma_freqs = np.array(ph.get_qpoints_dict()["frequencies"])[0]
 
-    fc_node = load_node(CATIO3_FC_PK)
     cell = np.array(unitcell.cell)
     positions = np.array(unitcell.scaled_positions)
     numbers = np.array(unitcell.numbers)
@@ -105,7 +103,7 @@ def manual_catio3_fleur_row(t_max, t_step, t_min, method, t_eval):
         duration = round((fc_node.mtime - fc_node.ctime).total_seconds() / 3600, 4)
 
     summary = {
-        "pk": CATIO3_FC_PK,
+        "pk": fc_node.pk,
         "label": fc_node.label,
         "engine": "fleur",
         "exit_status": fc_node.exit_status,
@@ -169,17 +167,21 @@ def main():
     args = parser.parse_args()
 
     from aiida import load_profile
-
-    load_profile()
+    from aiida.common.exceptions import NotExistent
     from aiida.orm import load_node
-
-    yalo3_pk = load_node(YALO3_UUID).pk
 
     from dft_organizer.aiida.reporting import save_aiida_phonon_reports
     from dft_organizer.phonon_utils import (
         get_phonon_workchain_summary,
+        load_audited_force_constants,
         scan_phonon_workchains,
     )
+
+    load_profile()
+    try:
+        yalo3 = load_node(YALO3_UUID)
+    except NotExistent:
+        yalo3 = None
 
     store = scan_phonon_workchains(from_date=FROM_DATE, skip_errors=True)
     scanned_pks = {row.get("pk") for row in store}
@@ -187,51 +189,61 @@ def main():
     store = [row for row in store if row.get("chemical_formula") in COMPOUNDS]
     print(f"allowlist: {before} -> {len(store)} rows")
 
-    if yalo3_pk in scanned_pks:
+    if yalo3 is not None and yalo3.pk in scanned_pks:
+        yalo3_pk = yalo3.pk
         if args.yalo3_fc is None or not args.yalo3_fc.is_file():
             raise SystemExit(
                 f"YAlO3 pk {yalo3_pk} needs the corrected force constants: "
                 "pass --yalo3-fc <npz>"
             )
-        store = [row for row in store if row.get("pk") != yalo3_pk]
         if args.yalo3_audit is None:
             raise SystemExit("Corrected force constants require --yalo3-audit")
-        from aiida.orm import load_node
-        from dft_organizer.phonon_utils import load_audited_force_constants
 
-        fc = load_audited_force_constants(
-            load_node(yalo3_pk), args.yalo3_fc, args.yalo3_audit
-        )
+        fc = load_audited_force_constants(yalo3, args.yalo3_fc, args.yalo3_audit)
         summary = get_phonon_workchain_summary(yalo3_pk, force_constants_override=fc)
         summary["engine"] = "abacus"
         summary["force_order_corrected"] = True
-        if args.yalo3_audit is not None:
-            summary["force_order_audit"] = str(args.yalo3_audit)
+        summary["force_order_audit"] = str(args.yalo3_audit)
         summary["force_constants_source"] = str(args.yalo3_fc)
+        store = [row for row in store if row.get("pk") != yalo3_pk]
         store.append(summary)
         print(f"YAlO3 pk {yalo3_pk}: rebuilt with corrected force constants")
 
-    if MGO_PK in scanned_pks:
-        from aiida.orm import load_node
-
-        store = [row for row in store if row.get("pk") != MGO_PK]
-        inst = load_node(MGO_PK).outputs.phonopy_data.get_phonopy_instance()
-        inst.produce_force_constants()
+    try:
+        mgo = load_node(MGO_UUID)
+    except NotExistent:
+        mgo = None
+    if mgo is not None and mgo.pk in scanned_pks:
+        store = [row for row in store if row.get("pk") != mgo.pk]
+        inst = mgo.outputs.phonopy_data.get_phonopy_instance()
+        inst.produce_force_constants(calculate_full_force_constants=True)
         summary = get_phonon_workchain_summary(
-            MGO_PK, force_constants_override=inst.force_constants
+            mgo.pk, force_constants_override=inst.force_constants
         )
         summary["engine"] = "abacus"
         summary["force_order_corrected"] = False
         summary["force_constants_source"] = "stored compact FC expanded to full form"
         store.append(summary)
-        print(f"MgO pk {MGO_PK}: rebuilt from compact force constants")
+        print(f"MgO pk {mgo.pk}: rebuilt from compact force constants")
 
-    store.append(
-        manual_catio3_fleur_row(
-            t_max=1000, t_step=100, t_min=0, method="custom", t_eval=300
+    try:
+        catio3_data = load_node(CATIO3_PHONOPY_UUID)
+        catio3_fc = load_node(CATIO3_FC_UUID)
+    except NotExistent:
+        print("CaTiO3 manual FLEUR reference is absent from this profile.")
+    else:
+        store.append(
+            manual_catio3_fleur_row(
+                catio3_data,
+                catio3_fc,
+                t_max=1000,
+                t_step=100,
+                t_min=0,
+                method="custom",
+                t_eval=300,
+            )
         )
-    )
-    print(f"CaTiO3 manual FLEUR reference pk {CATIO3_FC_PK}: added")
+        print(f"CaTiO3 manual FLEUR reference pk {catio3_fc.pk}: added")
 
     for row in store:
         if row.get("engine") == "abacus":

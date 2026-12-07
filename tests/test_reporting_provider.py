@@ -88,17 +88,31 @@ def _run_scan(rows, **kwargs):
     return store, mock_qb_inst
 
 
+def _calcjob_append_calls(mock_qb):
+    """Return only the append() calls targeting CalcJobNode (the main query).
+
+    scan_aiida_calculations also issues a second QueryBuilder append for phonon
+    WorkChainNodes (which always carries a process_type filter). The engine-filter
+    tests are about the main CalcJob query, so restrict to those append calls.
+    """
+    return [
+        c
+        for c in mock_qb.append.call_args_list
+        if c.args and getattr(c.args[0], "__name__", "") == "CalcJobNode"
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Provider override
 # ---------------------------------------------------------------------------
 
 
 class TestProviderOverride:
-    def test_provider_vultr_usa_overrides_yascheduler(self):
-        """--provider vultr_usa → USD, even though computer name is 'yascheduler'."""
+    def test_provider_vultr_overrides_yascheduler(self):
+        """--provider vultr → USD, even though computer name is 'yascheduler'."""
         rows = _make_mock_rows("yascheduler")
         store, _ = _run_scan(
-            rows, provider="vultr_usa", machine_type="vbm-24c-256gb-amd"
+            rows, provider="vultr", machine_type="vbm-24c-256gb-amd"
         )
         assert len(store) == 1
         s = store[0]
@@ -156,7 +170,7 @@ class TestMachineTypeOverride:
     def test_machine_type_vbm_24c_overrides_yascheduler(self):
         rows = _make_mock_rows("yascheduler")
         store, _ = _run_scan(
-            rows, provider="vultr_usa", machine_type="vbm-24c-256gb-amd"
+            rows, provider="vultr", machine_type="vbm-24c-256gb-amd"
         )
         assert len(store) == 1
         s = store[0]
@@ -165,14 +179,14 @@ class TestMachineTypeOverride:
 
     def test_machine_type_vbm_8c_overrides(self):
         rows = _make_mock_rows("yascheduler")
-        store, _ = _run_scan(rows, provider="vultr_usa", machine_type="vbm-8c-132gb-v2")
+        store, _ = _run_scan(rows, provider="vultr", machine_type="vbm-8c-132gb-v2")
         assert len(store) == 1
         s = store[0]
         assert s["cloud_rate"] == 0.479
 
     def test_machine_type_none_falls_back_to_computer_name(self):
         rows = _make_mock_rows("yascheduler")
-        store, _ = _run_scan(rows, provider="vultr_usa", machine_type=None)
+        store, _ = _run_scan(rows, provider="vultr", machine_type=None)
         assert len(store) == 1
         s = store[0]
         # 'yascheduler' is not a known vultr plan → rate is None
@@ -197,7 +211,7 @@ class TestCrossProviderMismatch:
 
     def test_vultr_provider_hetzner_machine_type(self):
         rows = _make_mock_rows("yascheduler")
-        store, _ = _run_scan(rows, provider="vultr_usa", machine_type="ccx13")
+        store, _ = _run_scan(rows, provider="vultr", machine_type="ccx13")
         assert len(store) == 1
         s = store[0]
         assert s["currency"] == "USD"
@@ -227,7 +241,7 @@ class TestEngineFilter:
         rows = _make_mixed_rows()
         store, mock_qb = _run_scan(rows, engine=None)
         # Check that append() was called — inspect filters argument
-        append_calls = mock_qb.append.call_args_list
+        append_calls = _calcjob_append_calls(mock_qb)
         # Find the call with filters containing CalcJobNode
         filters_found = None
         for call in append_calls:
@@ -243,7 +257,7 @@ class TestEngineFilter:
         """When engine='crystal', QueryBuilder.append() must get process_type filter."""
         rows = _make_mixed_rows()
         store, mock_qb = _run_scan(rows, engine="crystal")
-        append_calls = mock_qb.append.call_args_list
+        append_calls = _calcjob_append_calls(mock_qb)
         filters_found = None
         for call in append_calls:
             f = call.kwargs.get("filters")
@@ -260,7 +274,7 @@ class TestEngineFilter:
         """When engine='fleur', QueryBuilder.append() must get process_type filter."""
         rows = _make_mixed_rows()
         store, mock_qb = _run_scan(rows, engine="fleur")
-        append_calls = mock_qb.append.call_args_list
+        append_calls = _calcjob_append_calls(mock_qb)
         filters_found = None
         for call in append_calls:
             f = call.kwargs.get("filters")
@@ -278,7 +292,7 @@ class TestEngineFilter:
         rows = _make_mixed_rows()
         for engine in ("crystal", "fleur"):
             store, mock_qb = _run_scan(rows, engine=engine)
-            append_calls = mock_qb.append.call_args_list
+            append_calls = _calcjob_append_calls(mock_qb)
             for call in append_calls:
                 f = call.kwargs.get("filters")
                 if f and "process_type" in f:
