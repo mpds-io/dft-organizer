@@ -974,19 +974,25 @@ def get_crystal_phonon_summary(
     return summary
 
 
+def _has_crystal_optgeom_label(node: Any) -> bool:
+    label = (getattr(node, "label", None) or "").lower()
+    return "geometry optimi" in label or "optgeom" in label
+
+
 def _is_geometry_optimization(node: Any) -> bool:
     process_type = (getattr(node, "process_type", None) or "").lower()
     if process_type.startswith("aiida.workflows:"):
         # FLEUR SCF lattice searches use the reoptimize entry points.
         return any(marker in process_type for marker in ("relax", "optimi", "reoptimize"))
     if process_type.startswith("aiida.calculations:") and "crystal" in process_type:
-        parameters = getattr(getattr(node, "inputs", None), "parameters", None)
-        if parameters is not None:
-            geometry = parameters.get_dict().get("geometry") or {}
+        try:
+            geometry = node.inputs.parameters.get_dict().get("geometry", {})
+        except (AttributeError, TypeError, ValueError):
+            geometry = None
+        if isinstance(geometry, dict):
             return "optimise" in geometry
-        # Older nodes may only have the CRYSTAL run type in their label.
-        label = (getattr(node, "label", None) or "").lower()
-        return "geometry optimi" in label or "optgeom" in label
+        # Older or malformed nodes may only have the run type in their label.
+        return _has_crystal_optgeom_label(node)
     return False
 
 
@@ -1020,7 +1026,13 @@ def _caller_called_optimization(node: Any, max_levels: int = 4) -> str | None:
         except Exception:
             children = []
         for child in children:
-            if _is_geometry_optimization(child):
+            # A labeled CRYSTAL wrapper is evidence that the stage was called.
+            # It does not establish that the phonon input came from that stage.
+            is_crystal_optgeom_stage = (
+                getattr(child, "process_type", None) == "aiida.workflows:crystal_dft.base"
+                and _has_crystal_optgeom_label(child)
+            )
+            if _is_geometry_optimization(child) or is_crystal_optgeom_stage:
                 return (
                     f"caller pk={getattr(current, 'pk', '?')} ran "
                     f"pk={getattr(child, 'pk', '?')} "

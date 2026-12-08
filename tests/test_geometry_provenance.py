@@ -281,3 +281,36 @@ def test_crystal_parameters_take_precedence_over_label():
     assert pu.classify_geometry_provenance(calc.pk, node=calc)["geometry_optimized"] == (
         "questionable"
     )
+
+
+@pytest.mark.parametrize("flag", [None, "optimise"])
+def test_crystal_optgeom_workchain_detected_for_unprovenanced_copy(flag):
+    incoming = [] if flag is None else [_link("workchain_options", _options_node(flag))]
+    optimizer = SimpleNamespace(
+        pk=40,
+        process_type="aiida.workflows:crystal_dft.base",
+        label="Al2O3/167: Geometry optimization [1]",
+    )
+    structure = SimpleNamespace(pk=41, creator=None)
+    calc = _phonon_node("aiida.calculations:crystal_dft.parallel", structure)
+    calc.caller = _with_incoming(SimpleNamespace(pk=42, called=[optimizer, calc]), incoming)
+
+    result = pu.classify_geometry_provenance(calc.pk, node=calc)
+
+    assert result["geometry_optimized"] == "questionable"
+    assert result["geometry_source"].startswith("unprovenanced copy:")
+    assert "pk=40" in result["geometry_source"]
+
+
+@pytest.mark.parametrize("parameters", [object(), {"geometry": 42}])
+def test_malformed_crystal_parameters_fall_back_to_legacy_label(parameters):
+    creator = _optgeom_calc()
+    if isinstance(parameters, dict):
+        parameters = SimpleNamespace(get_dict=lambda data=parameters: data)
+    creator.inputs = SimpleNamespace(parameters=parameters)
+    structure = SimpleNamespace(pk=10, creator=creator)
+    calc = _phonon_node("aiida.calculations:crystal_dft.parallel", structure)
+
+    result = pu.classify_geometry_provenance(calc.pk, node=calc)
+
+    assert result["geometry_optimized"] == "yes"
