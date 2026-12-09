@@ -474,6 +474,169 @@ def _sgs_from_label(label: str | None) -> int | None:
         return None
 
 
+def _engine_from_process_type(process_type: str | None) -> str | None:
+    lowered = (process_type or "").lower()
+    for engine in ("crystal", "fleur", "abacus"):
+        if engine in lowered:
+            return engine
+    return None
+
+
+def _optimize_structure_flag(node: Any) -> bool | str | None:
+    """Closest ``options.optimize_structure`` flag up the caller chain."""
+    current = node
+    visited = 0
+    while current is not None and visited < 12:
+        try:
+            for link in current.base.links.get_incoming().all():
+                if link.link_label == "workchain_options":
+                    options = link.node.get_dict().get("options", {})
+                    flag = options.get("optimize_structure")
+                    if flag is not None:
+                        return flag
+        except Exception:
+            pass
+        current = getattr(current, "caller", None)
+        visited += 1
+    return None
+
+
+def classify_geometry_provenance(pk: int, *, node: Any = None) -> dict[str, Any]:
+    """Classify whether a phonon run used a geometry optimized by the same engine.
+
+    A phonon row (PhonopyFleurWorkChain, PhonopyAbacusWorkChain or a
+    CRYSTAL phonon CalcJobNode) is classified using its input structure's
+    AiiDA provenance. The verdict covers the engine and optimization
+    process. Basis and pseudopotential equivalence requires a separate check.
+
+    - ``yes``: the structure was created by a same-engine optimization
+      (CRYSTAL OPTGEOM calculation, ABACUS relax workchain, FLEUR
+      lattice-search workchain) that finished successfully.
+    - ``questionable``: the structure was optimized by a different engine,
+      was built by a manual calcfunction (cell doubling, setting change),
+      an optimization ran in the pipeline but the phonon structure is a
+      provenance-less re-created copy, or the provenance could not be
+      resolved at all -- the geometry exists but its correctness for
+      this particular run cannot be vouched for.
+    - ``no``: pristine structure with no creator -- no optimization of any
+      kind preceded the phonon run.
+
+    ``geometry_source`` carries the detailed evidence with the fine-grained
+    kind first (same-engine optimization / other-engine optimization /
+    manual transform / pristine / unresolved) plus structure and creator
+    pks, labels, and the ``optimize_structure`` flag.
+
+    Never raises: an unresolvable provenance yields ``"questionable"`` plus
+    a reason in ``geometry_source`` so reporting is never interrupted.
+
+    Returns ``{"geometry_optimized": verdict, "geometry_source": evidence}``.
+    """
+    result: dict[str, Any] = {
+        "geometry_optimized": "questionable",
+        "geometry_source": None,
+    }
+    if node is None:
+        try:
+            from aiida.orm import load_node
+
+            node = load_node(pk)
+        except Exception as exc:
+            result["geometry_source"] = f"unresolved: pk {pk} could not be loaded: {exc}"
+            return result
+
+    engine = _engine_from_process_type(getattr(node, "process_type", None))
+
+    structure = None
+    try:
+        structure = node.inputs.structure
+    except Exception:
+        pass
+
+    creator = None
+    try:
+        creator = structure.creator
+    except Exception:
+        pass
+
+    parts: list[str] = []
+    if structure is not None:
+        parts.append(f"structure pk={structure.pk}")
+    else:
+        result["geometry_source"] = "unresolved: no structure input found"
+        return result
+
+    if creator is None:
+        opt_ran = _caller_called_optimization(node)
+        if opt_ran is not None:
+            parts.append(
+                f"optimization step present ({opt_ran}) but the phonon "
+                "structure has no provenance link to it (likely a re-created "
+                "copy; compare cells manually)"
+            )
+            result["geometry_source"] = "unprovenanced copy: " + "; ".join(parts)
+            return result
+        flag = _optimize_structure_flag(node)
+        if flag is False:
+            parts.append("optimize_structure=False in workchain options")
+        elif flag is not None:
+            parts.insert(
+                0, f"unresolved: optimize_structure={flag!r} but structure has no creator"
+            )
+            result["geometry_source"] = "; ".join(parts)
+            return result
+        result["geometry_optimized"] = "no"
+        result["geometry_source"] = "pristine: " + "; ".join(parts)
+        return result
+
+    creator_type = getattr(creator, "process_type", None) or ""
+    creator_label = getattr(creator, "label", "") or ""
+    creator_engine = _engine_from_process_type(creator_type)
+    parts.append(
+        f"created by pk={creator.pk} '{creator_label}' "
+        f"exit={getattr(creator, 'exit_status', None)}"
+    )
+
+    is_process = creator_type.startswith(("aiida.calculations:", "aiida.workflows:"))
+    is_fleur_relax_output = (
+        creator_type == "aiida_fleur.workflows.relax.create_relax_result_node"
+    )
+    if not (is_process or is_fleur_relax_output):
+        result["geometry_source"] = "manual transform: " + "; ".join(parts)
+        return result
+    if creator_engine is None:
+        result["geometry_source"] = (
+            f"unresolved: unrecognized creator process type '{creator_type}'; "
+            + "; ".join(parts)
+        )
+        return result
+
+    optimizer = _chain_has_optimization(creator, creator_engine)
+    if optimizer is None:
+        result["geometry_source"] = (
+            "unresolved: creator is not a geometry optimization; " + "; ".join(parts)
+        )
+        return result
+    if optimizer is not creator:
+        parts.append(f"optimization chain: pk={optimizer.pk} '{optimizer.process_type}'")
+    optimizer_exit = getattr(optimizer, "exit_status", None)
+    if getattr(creator, "exit_status", None) != 0 or optimizer_exit != 0:
+        result["geometry_source"] = (
+            "unresolved: optimization did not finish successfully "
+            f"(optimizer exit={optimizer_exit}); " + "; ".join(parts)
+        )
+        return result
+
+    if creator_engine == engine:
+        result["geometry_optimized"] = "yes"
+        result["geometry_source"] = "same-engine optimization: " + "; ".join(parts)
+    else:
+        parts.append(
+            f"creator engine '{creator_engine}' differs from row engine '{engine}'"
+        )
+        result["geometry_source"] = "other-engine optimization: " + "; ".join(parts)
+    return result
+
+
 def get_phonon_workchain_summary(
     pk: int,
     mesh: list[int] | None = None,
@@ -557,6 +720,8 @@ def get_phonon_workchain_summary(
         "beta": round(cellpar[4], 6),
         "gamma": round(cellpar[5], 6),
     }
+
+    summary.update(classify_geometry_provenance(pk, node=wc))
 
     freq_data = extract_frequencies_from_workchain(
         pk, mesh=mesh, force_constants_override=force_constants_override
@@ -759,6 +924,8 @@ def get_crystal_phonon_summary(
         "gamma": round(cellpar[5], 6),
     }
 
+    summary.update(classify_geometry_provenance(pk, node=calc))
+
     freq_data = extract_frequencies_from_crystal_calc(pk)
     if "error" in freq_data:
         summary["error"] = freq_data["error"]
@@ -805,6 +972,76 @@ def get_crystal_phonon_summary(
     summary["mpds_n_entries"] = mpds_ref["n_entries"]
 
     return summary
+
+
+def _has_crystal_optgeom_label(node: Any) -> bool:
+    label = (getattr(node, "label", None) or "").lower()
+    return "geometry optimi" in label or "optgeom" in label
+
+
+def _is_geometry_optimization(node: Any) -> bool:
+    process_type = (getattr(node, "process_type", None) or "").lower()
+    if process_type.startswith("aiida.workflows:"):
+        # FLEUR SCF lattice searches use the reoptimize entry points.
+        return any(marker in process_type for marker in ("relax", "optimi", "reoptimize"))
+    if process_type.startswith("aiida.calculations:") and "crystal" in process_type:
+        try:
+            geometry = node.inputs.parameters.get_dict().get("geometry", {})
+        except (AttributeError, TypeError, ValueError):
+            geometry = None
+        if isinstance(geometry, dict):
+            return "optimise" in geometry
+        # Older or malformed nodes may only have the run type in their label.
+        return _has_crystal_optgeom_label(node)
+    return False
+
+
+def _chain_has_optimization(start: Any, engine: str, max_levels: int = 4) -> Any:
+    """Find a same-engine optimization in the creator's caller chain."""
+    current = start
+    for _ in range(max_levels):
+        if current is None:
+            break
+        process_type = getattr(current, "process_type", None) or ""
+        if (
+            _engine_from_process_type(process_type) == engine
+            and _is_geometry_optimization(current)
+        ):
+            return current
+        # A WorkChain that directly created a structure needs its own
+        # optimization evidence. A CalcJob can inherit it from its caller.
+        if current is start and process_type.startswith("aiida.workflows:"):
+            break
+        current = getattr(current, "caller", None)
+    return None
+
+
+def _caller_called_optimization(node: Any, max_levels: int = 4) -> str | None:
+    """Describe an optimization workchain called by the node's callers."""
+    current = node
+    visited = 0
+    while current is not None and visited < max_levels:
+        try:
+            children = list(current.called)
+        except Exception:
+            children = []
+        for child in children:
+            # A labeled CRYSTAL wrapper is evidence that the stage was called.
+            # It does not establish that the phonon input came from that stage.
+            is_crystal_optgeom_stage = (
+                getattr(child, "process_type", None) == "aiida.workflows:crystal_dft.base"
+                and _has_crystal_optgeom_label(child)
+            )
+            if _is_geometry_optimization(child) or is_crystal_optgeom_stage:
+                return (
+                    f"caller pk={getattr(current, 'pk', '?')} ran "
+                    f"pk={getattr(child, 'pk', '?')} "
+                    f"'{getattr(child, 'process_type', '')}' "
+                    f"('{getattr(child, 'label', '')}')"
+                )
+        current = getattr(current, "caller", None)
+        visited += 1
+    return None
 
 
 def scan_phonon_workchains(
