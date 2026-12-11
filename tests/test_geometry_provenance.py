@@ -314,3 +314,45 @@ def test_malformed_crystal_parameters_fall_back_to_legacy_label(parameters):
     result = pu.classify_geometry_provenance(calc.pk, node=calc)
 
     assert result["geometry_optimized"] == "yes"
+
+
+@pytest.mark.parametrize(
+    ("selected_pk", "lattice", "expected"),
+    [(12, 3.32, "yes"), (12, 3.29, "no"), (99, 3.32, "no")],
+)
+def test_fleur_geometry_selected_via_scf(selected_pk, lattice, expected):
+    from aiida.common import AttributeDict
+    from ase import Atoms
+
+    initial = SimpleNamespace(get_ase=lambda: Atoms("Ta", cell=[3.29, 3.29, 11.31]))
+    optimizer = SimpleNamespace(
+        pk=11,
+        process_type="aiida.workflows:reoptimize.CDGFleurSCFOptimizer",
+        is_finished_ok=True,
+        outputs=AttributeDict({"result_node_pk": SimpleNamespace(value=selected_pk)}),
+        inputs=SimpleNamespace(structure=initial),
+    )
+    scf = SimpleNamespace(
+        pk=12,
+        process_type="aiida.workflows:fleur.scf",
+        is_finished_ok=True,
+        caller=SimpleNamespace(caller=optimizer),
+    )
+    structure = SimpleNamespace(
+        pk=13,
+        creator=None,
+        get_ase=lambda: Atoms("Ta", cell=[lattice, lattice, 11.31]),
+        base=SimpleNamespace(
+            links=SimpleNamespace(
+                get_outgoing=lambda **_: SimpleNamespace(
+                    all=lambda: [_link("structure", scf)]
+                )
+            )
+        ),
+    )
+    wc = _phonon_node("aiida.workflows:phonopy.fleur", structure)
+
+    result = pu.classify_geometry_provenance(wc.pk, node=wc)
+
+    assert result["geometry_optimized"] == expected
+    assert ("via SCF pk=12" in result["geometry_source"]) == (selected_pk == 12)
