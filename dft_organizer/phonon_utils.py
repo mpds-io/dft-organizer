@@ -542,6 +542,33 @@ def _optimize_structure_flag(node: Any) -> bool | str | None:
     return None
 
 
+def _selected_fleur_scf(structure: Any) -> tuple[Any, Any] | None:
+    """Find a successful lattice optimizer that selected this exact SCF input."""
+    from aiida.common.links import LinkType
+
+    for link in structure.base.links.get_outgoing(link_type=LinkType.INPUT_WORK).all():
+        scf = link.node
+        if (
+            link.link_label != "structure"
+            or scf.process_type != "aiida.workflows:fleur.scf"
+            or not scf.is_finished_ok
+        ):
+            continue
+        evaluator = scf.caller
+        optimizer = evaluator.caller if evaluator is not None else None
+        if (
+            optimizer is not None
+            and optimizer.is_finished_ok
+            and optimizer.process_type.startswith("aiida.workflows:reoptimize.")
+            and optimizer.process_type.endswith("Optimizer")
+            and _engine_from_process_type(optimizer.process_type) == "fleur"
+            and "result_node_pk" in optimizer.outputs
+            and optimizer.outputs.result_node_pk.value == scf.pk
+        ):
+            return optimizer, scf
+    return None
+
+
 def classify_geometry_provenance(pk: int, *, node: Any = None) -> dict[str, Any]:
     """Classify whether a phonon run used a geometry optimized by the same engine.
 
@@ -607,6 +634,31 @@ def classify_geometry_provenance(pk: int, *, node: Any = None) -> dict[str, Any]
         return result
 
     if creator is None:
+        if engine == "fleur" and structure is not None:
+            try:
+                selected = _selected_fleur_scf(structure)
+                if selected is not None:
+                    initial = selected[0].inputs.structure.get_ase()
+                    final = structure.get_ase()
+            except Exception:
+                selected = None
+            if selected is not None:
+                optimizer, scf = selected
+                unchanged = (
+                    initial.get_chemical_symbols() == final.get_chemical_symbols()
+                    and np.allclose(initial.cell, final.cell, rtol=0, atol=1e-8)
+                    and np.allclose(initial.positions, final.positions, rtol=0, atol=1e-8)
+                )
+                verdict = "no" if unchanged else "yes"
+                detail = "; starting geometry accepted unchanged" if unchanged else ""
+                return {
+                    "geometry_optimized": verdict,
+                    "geometry_source": (
+                        f"same-engine optimization: structure pk={structure.pk} "
+                        f"was selected by FLEUR optimizer pk={optimizer.pk} "
+                        f"via SCF pk={scf.pk}{detail}"
+                    ),
+                }
         opt_ran = _caller_called_optimization(node)
         if opt_ran is not None:
             parts.append(
