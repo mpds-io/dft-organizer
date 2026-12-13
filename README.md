@@ -16,6 +16,8 @@ Requires Python ≥ 3.9 and `7z` command-line tool.
 
 Install via pip: `pip install .`
 
+AiiDA is an optional dependency: reports read from files work without it. Install the extra `aiida` (`pip install .[aiida]`) for the commands that read the AiiDA database (`dft-export-aiida`, `dft-report-aiida`, `dft-report-phonons`).
+
 
 ## Command-line Interface
 
@@ -52,6 +54,7 @@ Creates under parent directory:
 - `summary_<timestamp>.csv`
 - `report_crystal_<timestamp>.txt`
 - `report_fleur_<timestamp>.txt`
+- `report_abacus_<timestamp>.txt`
 
 Example:
 `dft-report --path /data/aiida_data --aiida --skip-errors`
@@ -59,7 +62,7 @@ Example:
 
 ### Generate reports without archiving
 
-dft-report --path <directory_path> [--aiida|--no-aiida] [--skip-errors|--no-skip-errors] [--calc-type TYPE] [--no-strict-filter]
+dft-report --path <directory_path> [--aiida|--no-aiida] [--skip-errors|--no-skip-errors] [--calc-type TYPE] [--engine ENGINE] [--no-strict-filter] [--output-dir DIR]
 
 - `--path`         Root directory containing calculations
 - `--aiida`        Extract UUID from AiiDA directory structure
@@ -67,11 +70,26 @@ dft-report --path <directory_path> [--aiida|--no-aiida] [--skip-errors|--no-skip
 - `--skip-errors`  Skip calculations with errors to create summary table
 - `--calc-type`    Filter by calculation type: `scf`, `optimise`, `phonon`, `transport`, `elastic`, `electron`, `properties`, or `all` (default). For CRYSTAL, `phonon`/`transport`/`elastic`/`electron` are detected from sibling files (`SEEBECK.DAT`, `PHONON.DAT`/`FREQ.DAT`, `ELASTIC.DAT`, `BAND.DAT`/`DOSS.DAT`) or keywords in the OUTPUT file.
 - `--no-strict-filter`  Disable the strict CSV filter (by default, rows with `exit_status != 0` or no `chemical_formula` are dropped from the CSV; the JSON keeps everything).
+- `--engine`            Only include calculations of this engine: `crystal`, `fleur` or `abacus`. All engines are read by default.
 
 Creates under parent directory:
 - `summary_<timestamp>.csv`
 - `report_crystal_<timestamp>.txt`
 - `report_fleur_<timestamp>.txt`
+
+
+### ABACUS reports from files
+
+dft-report --path <directory_path> --engine abacus [--skip-errors] [--calc-type TYPE] [--no-strict-filter] [--output-dir DIR]
+
+ABACUS calculations are read from their files, so no AiiDA profile is needed. Extract archives first with `dft-extract ARCHIVE_DIRECTORY --output-dir EXTRACTED`.
+
+- Calculations are recognized by the ABACUS version banner in `running_scf.log`, `running_relax.log` and `running_cell-relax.log`. The log may lie next to the other files of the calculation or in the `OUT.<suffix>` directory. Other calculation types, such as `md` and `nscf`, are not read.
+- For an SCF run the structure is taken from the input file named by `stru_file` in `INPUT` (`STRU` by default). For a relaxation it is taken from `STRU_FINAL` or `STRU_ION_D`, the names written by ABACUS 3.11 and 3.10.
+- A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`.
+- The JSON also keeps the cell, atomic positions, forces, stress and the calculations that failed.
+
+The ABACUS logs and structure files are parsed by the `aiida-abacus` package. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
 
 
 ### Generate reports from AiiDA database (no archiving)
@@ -228,8 +246,8 @@ Output files:
 
 - `total_energy`        Total energy in eV (from CRYSTAL `energy`; for FLEUR, from `output_parameters.energy`).
 - `energy_hartree`      Total energy converted to Hartree (`total_energy / 27.2114`).
-- `bandgap`             Band gap value in eV. For CRYSTAL, from the last conduction entry; for FLEUR, from `output_parameters` (AiiDA-DB mode).
-- `duration`            Calculation wall-clock time in hours (if reported by CRYSTAL; for FLEUR/AiiDA-DB, computed as `mtime - ctime`).
+- `bandgap`             Band gap value in eV. For CRYSTAL, from the last conduction entry; for FLEUR, from `output_parameters` (AiiDA-DB mode); for ABACUS, from the last `E_gap(k)` line of the log (empty for spin-polarized runs, see `bandgap_up` and `bandgap_dw`).
+- `duration`            Calculation wall-clock time in hours (if reported by CRYSTAL; for FLEUR/AiiDA-DB, computed as `mtime - ctime`; for ABACUS, from the total time printed at the end of the log).
 - `a`, `b`, `c`         Lattice parameters in Å for the final structure.
 - `alpha`, `beta`, `gamma`  Lattice angles in degrees for the final structure.
 - `chemical_formula`    Reduced chemical formula of the final structure (from ASE).
@@ -243,7 +261,12 @@ Output files:
 - `phonon_freq_max`     Maximum phonon frequency in THz across all q-points.
 - `phonon_n_imag`       Number of imaginary (unstable) phonon modes (THz < -1e-3).
 - `phonon_modes_count`  Number of modes at the first q-point.
-- `fermi_energy`        Fermi energy in eV. For FLEUR (AiiDA-DB mode), converted from Hartree (`*27.2114`).
+- `fermi_energy`        Fermi energy in eV. For FLEUR (AiiDA-DB mode), converted from Hartree (`*27.2114`); for ABACUS, from the log.
+- `scf_steps`           Number of SCF iterations, summed over the ionic steps (ABACUS).
+- `scf_converged`       Whether the electronic SCF loop of the last step converged (ABACUS).
+- `relaxation_converged`  Whether the geometry relaxation converged (ABACUS).
+- `bandgap_up`, `bandgap_dw`  Band gaps in eV for the two spin channels of a spin-polarized ABACUS run.
+- `force_unit`, `stress_unit`  Units of the forces and stress kept in the JSON (ABACUS).
 - `magnetic_moment`     Magnetic moment in μB. For FLEUR (AiiDA-DB mode), computed from `spin_dependent_charge_total` (difference between spin-up and spin-down charges).
 - `n_iterations`        Number of SCF iterations. For FLEUR (AiiDA-DB mode), from `output_parameters.number_of_iterations_total`.
 - `seebeck_coefficient_uvk`  Average Seebeck coefficient in µV/K. For CRYSTAL, parsed from `SEEBECK.DAT` (transport calcs); for FLEUR, from `FleurDOSLocalWorkChain` `output_seebeck` (already in µV/K).

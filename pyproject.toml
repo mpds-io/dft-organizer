@@ -11,11 +11,15 @@ dependencies = [
     "py7zr",
     "pycrystal",
     "pg8000",
-    "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
+    "numpy",
+    "ase",
+    "spglib>=2.5",
+    "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",
-    "ab_initio_calculations",
+    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git",
 ]
-requires-python = ">=3.9"
+# aiida-abacus (the ABACUS file parsers) requires Python 3.10
+requires-python = ">=3.10"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: AiiDA",
@@ -24,13 +28,18 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Chemistry",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Scientific/Engineering :: Information Analysis"
+]
+
+[project.optional-dependencies]
+aiida = [
+    "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
+    "ab_initio_calculations",
 ]
 
 [project.scripts]
