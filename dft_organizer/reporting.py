@@ -814,6 +814,14 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
             s for s in summary_store
             if s.get("calc_date") and datetime.strptime(s["calc_date"], "%Y-%m-%d %H:%M:%S") >= cutoff
         ]
+        # Phonopy frequencies live in their own table; keep only the entries of
+        # the rows that survived the date filter
+        phonopy_paths = {s["output_path"] for s in summary_store if s.get("source") == "phonopy"}
+        uuids = {s.get("uuid") for s in summary_store if s.get("uuid")}
+        phonon_store = [
+            d for d in phonon_store
+            if d.get("output_path") in phonopy_paths or (d.get("uuid") and d["uuid"] in uuids)
+        ]
 
     save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter)
 

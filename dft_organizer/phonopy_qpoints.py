@@ -28,24 +28,27 @@ def parse_qpoints(path: Path) -> dict | None:
         data = yaml.safe_load(Path(path).read_text())
         points = data["phonon"]
         reciprocal = np.array(data["reciprocal_lattice"], dtype=float)
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
-        return None
-    details = []
-    frequencies = []
-    for point in points:
-        q_point = [float(value) for value in point["q-position"]]
-        for branch, band in enumerate(point["band"], start=1):
-            frequency = float(band["frequency"])
-            if not math.isfinite(frequency):
+        details = []
+        frequencies = []
+        for point in points:
+            position = point["q-position"]
+            if len(position) != 3:
                 return None
-            imaginary = frequency < -IMAG_THRESHOLD_THZ
-            details.append({
-                "q_point": q_point,
-                "branch_index": branch,
-                "frequency_thz": frequency,
-                "is_imaginary": imaginary,
-            })
-            frequencies.append(frequency)
+            q_point = [float(value) for value in position]
+            for branch, band in enumerate(point["band"], start=1):
+                frequency = float(band["frequency"])
+                if not math.isfinite(frequency):
+                    return None
+                imaginary = frequency < -IMAG_THRESHOLD_THZ
+                details.append({
+                    "q_point": q_point,
+                    "branch_index": branch,
+                    "frequency_thz": frequency,
+                    "is_imaginary": imaginary,
+                })
+                frequencies.append(frequency)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, yaml.YAMLError):
+        return None
     if not frequencies or reciprocal.shape != (3, 3):
         return None
     values = np.array(frequencies)
@@ -92,10 +95,13 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
     Return a calculation the q-points belong to, and why none was chosen.
 
     A calculation qualifies when the volume of its cell is a whole multiple of
-    the volume of the primitive cell reported by Phonopy. The force
-    calculations on supercells qualify as well as the calculation on the unit
-    cell, so all qualifying successful calculations must share their formula
-    and engine. Nothing is chosen when they do not.
+    the volume of the primitive cell reported by Phonopy. The relaxation of the
+    group is the preferred attribution: when the group holds a relaxation and
+    it did not finish, nothing is attributed, because the phonon run has no
+    optimized geometry to show for. Force calculations on supercells qualify as
+    well as the calculation on the unit cell, so all qualifying calculations of
+    the pool must share their formula and engine. Nothing is chosen when they
+    do not.
     """
     if primitive_volume is None:
         return None, "The primitive cell of qpoints.yaml could not be read"
@@ -109,12 +115,16 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
             compatible.append(row)
     if not compatible:
         return None, "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
+    relaxations = [row for row in compatible if row.get("calc_type") == "optimise"]
+    if relaxations and all(row.get("exit_status") not in (None, 0) for row in relaxations):
+        return None, "The relaxation with a matching cell did not finish successfully"
     successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
     if not successful:
         return None, "The calculations with a matching cell did not finish successfully"
-    if len({(row.get("chemical_formula"), row.get("engine")) for row in successful}) > 1:
+    pool = [row for row in successful if row.get("calc_type") == "optimise"] or successful
+    if len({(row.get("chemical_formula"), row.get("engine")) for row in pool}) > 1:
         return None, "Different calculations match the Phonopy primitive cell"
-    return max(successful, key=lambda row: row.get("calc_date") or ""), None
+    return max(pool, key=lambda row: row.get("calc_date") or ""), None
 
 
 def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
