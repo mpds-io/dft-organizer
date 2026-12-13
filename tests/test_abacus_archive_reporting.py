@@ -106,3 +106,22 @@ def test_abacus_report_names_every_dropped_calculation(tmp_path):
     assert report.count("\n") == 4
     assert str(data / "no_structure" / "running_scf.log") in report
     assert next(output.glob("summary_*.csv")).read_text().count("\n") == 2
+
+
+def test_abacus_report_finds_the_structure_of_a_flat_log(tmp_path):
+    data = tmp_path / "calculations"
+    calc = data / "calc"
+    nested = calc / "OUT.aiida"
+    nested.mkdir(parents=True)
+    for name in ("running_scf.log", "STRU_FINAL"):
+        shutil.copy(DATA / "scf" / {"running_scf.log": "running_scf.log", "STRU_FINAL": "STRU"}[name], nested / name)
+    shutil.copy(DATA / "scf" / "running_scf.log", calc / "running_scf.log")
+    output = tmp_path / "reports"
+
+    rows = run_report(data, output)
+
+    assert len(rows) == 1
+    row = rows[str(calc / "running_scf.log")]
+    assert row["chemical_formula"] == "Si"
+    assert row["exit_status"] == 0
+    assert next(output.glob("summary_*.csv")).read_text().count("\n") == 2

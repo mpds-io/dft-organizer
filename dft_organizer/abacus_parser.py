@@ -144,6 +144,8 @@ def parse_abacus_output(path: Path) -> dict:
     directories = [path.parent]
     if path.parent.name.startswith("OUT."):
         directories.append(path.parent.parent)
+    else:
+        directories += [d for d in sorted(path.parent.glob("OUT.*")) if d.is_dir()]
     structure = _find_structure(directories, mode)
     if structure is None:
         result["structure_error"] = f"No structure file found next to {path.name}"
