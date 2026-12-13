@@ -130,6 +130,11 @@ def test_relaxation_is_the_preferred_attribution():
     assert message is None
     assert calculation is forces
 
+    failed_without_structure = {"calc_type": "optimise", "exit_status": 1, "output_path": "r"}
+    calculation, message = find_calculation([failed_without_structure, forces], volume)
+    assert calculation is None
+    assert message == "The relaxation with a matching cell did not finish successfully"
+
 
 def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):
     data = tmp_path / "calculations"

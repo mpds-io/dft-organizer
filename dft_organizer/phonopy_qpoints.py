@@ -70,10 +70,11 @@ def parse_qpoints(path: Path) -> dict | None:
 def register_calculation(calculations: dict, row: dict, directory: Path) -> None:
     """Remember a calculation as a possible reference for q-points stored next to it.
 
-    Only calculations with a chemical formula are kept: the others have no cell
-    to compare with.
+    Calculations without a chemical formula are kept when they are relaxations:
+    their structure file may be missing, but a relaxation that did not finish
+    must still keep the q-points unattributed.
     """
-    if not row.get("chemical_formula"):
+    if not row.get("chemical_formula") and row.get("calc_type") != "optimise":
         return
     calculations.setdefault(directory.parent, []).append(row)
 
@@ -96,8 +97,9 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
 
     A calculation qualifies when the volume of its cell is a whole multiple of
     the volume of the primitive cell reported by Phonopy. The relaxation of the
-    group is the preferred attribution: when the group holds a relaxation and
-    it did not finish, nothing is attributed, because the phonon run has no
+    group is the preferred attribution: when the group holds a relaxation that
+    did not finish, nothing is attributed, even when its structure file is
+    missing and its cell cannot be compared, because the phonon run has no
     optimized geometry to show for. Force calculations on supercells qualify as
     well as the calculation on the unit cell, so all qualifying calculations of
     the pool must share their formula and engine. Nothing is chosen when they
@@ -115,8 +117,17 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
             compatible.append(row)
     if not compatible:
         return None, "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
-    relaxations = [row for row in compatible if row.get("calc_type") == "optimise"]
-    if relaxations and all(row.get("exit_status") not in (None, 0) for row in relaxations):
+    successful_relaxations = [
+        row
+        for row in compatible
+        if row.get("calc_type") == "optimise" and row.get("exit_status") in (None, 0)
+    ]
+    failed_relaxations = [
+        row
+        for row in candidates
+        if row.get("calc_type") == "optimise" and row.get("exit_status") not in (None, 0)
+    ]
+    if failed_relaxations and not successful_relaxations:
         return None, "The relaxation with a matching cell did not finish successfully"
     successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
     if not successful:

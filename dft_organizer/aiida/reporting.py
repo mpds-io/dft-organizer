@@ -459,6 +459,18 @@ def scan_aiida_calculations(
     elif engine == "abacus":
         filters["process_type"] = {"like": "%abacus%"}
 
+    # CRYSTAL phonons are CalcJobs of the crystal workflow, already selected by
+    # the engine filter; only phonopy.fleur and phonopy.abacus workchains are
+    # added as phonon rows. The mapping uses the requested engine: the loop
+    # below rebinds `engine` to the engine of the last row.
+    phonopy_types = {
+        "fleur": ["%phonopy.fleur%"],
+        "abacus": ["%phonopy.abacus%"],
+        "crystal": [],
+    }.get(engine, ["%phonopy.fleur%", "%phonopy.abacus%"])
+    wc_filters = (
+        {"process_type": {"or": [{"like": t} for t in phonopy_types]}} if phonopy_types else None
+    )
     print("Querying AiiDA database...")
     qb = QueryBuilder()
     qb.append(
@@ -561,59 +573,54 @@ def scan_aiida_calculations(
     # (WorkChainNode, not CalcJobNode — missed by the main query)
     from aiida.orm import WorkChainNode as _WCN
 
-    phonopy_types = {"fleur": ["%phonopy.fleur%"], "abacus": ["%phonopy.abacus%"]}.get(
-        engine, ["%phonopy.fleur%", "%phonopy.abacus%"]
-    )
-    wc_filters: dict[str, Any] = {"process_type": {"or": [{"like": t} for t in phonopy_types]}}
-    if date_filter:
-        wc_filters["ctime"] = date_filter
-    qb_wc = QueryBuilder()
-    qb_wc.append(
-        _WCN,
-        filters=wc_filters,
-        project=["id", "label", "uuid", "attributes", "ctime", "mtime", "process_type"],
-    )
-    wc_rows = list(qb_wc.iterall())
-    if wc_rows:
-        print(f"Found {len(wc_rows)} phonon WorkChains.")
-        existing_uuids = {s["uuid"] for s in summary_store}
-        added = 0
-        for wc_pk, wc_label, wc_uuid, wc_attrs, wc_ctime, wc_mtime, wc_ptype in wc_rows:
-            if wc_uuid in existing_uuids:
-                continue
-            wc_exit = wc_attrs.get("exit_status") if wc_attrs else None
-            if skip_errors and wc_exit != 0:
-                continue
-            wc_dur = None
-            if wc_ctime and wc_mtime:
-                wc_dur = round((wc_mtime - wc_ctime).total_seconds() / 3600, 4)
-            wc_engine = _engine_from_process_type(wc_ptype) or "fleur"
-            summary_store.append(
-                {
-                    "uuid": wc_uuid,
-                    "label": wc_label,
-                    "engine": wc_engine,
-                    "calc_type": "phonon",
-                    "chemical_formula": _formula_from_label(wc_label),
-                    "space_group": _sgs_from_workchain_label(wc_label),
-                    "duration": wc_dur,
-                    "pk": wc_pk,
-                    "computer": None,
-                    "calc_date": wc_ctime.strftime("%Y-%m-%d %H:%M:%S")
-                    if wc_ctime
-                    else None,
-                    "exit_status": wc_exit,
-                    "exit_message": str(wc_attrs.get("exit_message", ""))
-                    if wc_attrs
-                    else "",
-                    "temperature_k": 0.0,
-                }
-            )
-            for k in _null_summary_keys:
-                summary_store[-1][k] = None
-            added += 1
-        if added:
-            print(f"  Added {added} phonon WorkChain rows.")
+    if wc_filters is not None:
+        qb_wc = QueryBuilder()
+        qb_wc.append(
+            _WCN,
+            filters=wc_filters,
+            project=["id", "label", "uuid", "attributes", "ctime", "mtime", "process_type"],
+        )
+        wc_rows = list(qb_wc.iterall())
+        if wc_rows:
+            print(f"Found {len(wc_rows)} phonon WorkChains.")
+            existing_uuids = {s["uuid"] for s in summary_store}
+            added = 0
+            for wc_pk, wc_label, wc_uuid, wc_attrs, wc_ctime, wc_mtime, wc_ptype in wc_rows:
+                if wc_uuid in existing_uuids:
+                    continue
+                wc_exit = wc_attrs.get("exit_status") if wc_attrs else None
+                if skip_errors and wc_exit != 0:
+                    continue
+                wc_dur = None
+                if wc_ctime and wc_mtime:
+                    wc_dur = round((wc_mtime - wc_ctime).total_seconds() / 3600, 4)
+                wc_engine = _engine_from_process_type(wc_ptype) or "fleur"
+                summary_store.append(
+                    {
+                        "uuid": wc_uuid,
+                        "label": wc_label,
+                        "engine": wc_engine,
+                        "calc_type": "phonon",
+                        "chemical_formula": _formula_from_label(wc_label),
+                        "space_group": _sgs_from_workchain_label(wc_label),
+                        "duration": wc_dur,
+                        "pk": wc_pk,
+                        "computer": None,
+                        "calc_date": wc_ctime.strftime("%Y-%m-%d %H:%M:%S")
+                        if wc_ctime
+                        else None,
+                        "exit_status": wc_exit,
+                        "exit_message": str(wc_attrs.get("exit_message", ""))
+                        if wc_attrs
+                        else "",
+                        "temperature_k": 0.0,
+                    }
+                )
+                for k in _null_summary_keys:
+                    summary_store[-1][k] = None
+                added += 1
+            if added:
+                print(f"  Added {added} phonon WorkChain rows.")
 
     phonon_rows = [s for s in summary_store if s.get("calc_type") == "phonon"]
     if phonon_rows:
