@@ -471,6 +471,8 @@ def scan_aiida_calculations(
     wc_filters = (
         {"process_type": {"or": [{"like": t} for t in phonopy_types]}} if phonopy_types else None
     )
+    if wc_filters is not None and date_filter:
+        wc_filters["ctime"] = date_filter
     print("Querying AiiDA database...")
     qb = QueryBuilder()
     qb.append(

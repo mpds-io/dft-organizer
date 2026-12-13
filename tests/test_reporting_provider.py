@@ -312,6 +312,19 @@ class TestEngineFilter:
         assert "abacus" in str(filters)
         assert "fleur" not in str(filters)
 
+    def test_from_date_filters_phonopy_workchains(self):
+        """The workchain query must carry the ctime filter of --from-date."""
+        rows = _make_mixed_rows()
+        store, mock_qb = _run_scan(rows, engine="abacus", from_date="2026-12-01")
+        workchain_calls = [
+            c
+            for c in mock_qb.append.call_args_list
+            if c.args and getattr(c.args[0], "__name__", "") == "WorkChainNode"
+        ]
+        assert workchain_calls, "the workchain query must run for engine='abacus'"
+        filters = workchain_calls[0].kwargs.get("filters")
+        assert "ctime" in filters, "the workchain query lost the --from-date filter"
+
     def test_engine_filter_value_in_like_clause(self):
         """The like clause must contain the engine name so removing the filter breaks the test."""
         rows = _make_mixed_rows()
