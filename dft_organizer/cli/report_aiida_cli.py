@@ -42,9 +42,9 @@ from dft_organizer.aiida.reporting import generate_aiida_reports
 )
 @click.option(
     "--engine",
-    type=click.Choice(["crystal", "fleur"], case_sensitive=False),
+    type=click.Choice(["crystal", "fleur", "abacus"], case_sensitive=False),
     default=None,
-    help="Only include calculations of this engine (crystal or fleur). Use 'crystal' for crystal-only reports (much faster — skips FLEUR enrichment).",
+    help="Only include calculations of this engine (crystal, fleur or abacus). Use 'crystal' for crystal-only reports (much faster — skips FLEUR enrichment).",
 )
 @click.option(
     "--max-duration",

@@ -101,7 +101,7 @@ dft-report-aiida [--label LABEL] [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD]
 - `--to-date`           Only include calculations created on or before this date
 - `--calc-type`         Only include calculations of this type, e.g. `phonon`, `transport`, `elastic`, `electron`, `optimise`, `scf`, `struct`, `hform`. Filtering is applied after enrichment (so `scf` rows reclassified to `transport` via `SEEBECK.DAT` are kept by `--calc-type transport`).
 - `--skip-errors`       Skip calculations with exit_status != 0
-- `--engine`            Only include calculations of this engine (`crystal` or `fleur`). Use `crystal` for crystal-only reports (much faster — skips FLEUR enrichment).
+- `--engine`            Only include calculations of this engine (`crystal`, `fleur` or `abacus`). Use `crystal` for crystal-only reports (much faster — skips FLEUR enrichment).
 - `--max-duration`      Drop calculations with wall-clock duration above this threshold in hours (filters out stalled calcs with inflated `mtime - ctime`). Default 200h; set to 0 to disable.
 - `--skip-displacement` Debug/preview only. Skip the slow pg8000 FLEUR displacement enrichment (`calc_type` stays `scf` instead of `optimise`). Off by default; production keeps it on. A follow-up will make enrichment fast enough to always run.
 - `--no-strict-filter`  Disable the strict CSV filter (by default, rows with `exit_status != 0` or no `chemical_formula` are dropped from the CSV; the JSON keeps everything).
@@ -112,7 +112,7 @@ dft-report-aiida [--label LABEL] [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD]
 Creates:
 - `summary_<timestamp>.csv`
 - `summary_<timestamp>.json`
-- `report_crystal_<timestamp>.txt` / `report_fleur_<timestamp>.txt` (only if errors found)
+- `report_crystal_<timestamp>.txt` / `report_fleur_<timestamp>.txt` / `report_abacus_<timestamp>.txt` (only if errors found)
 
 
 ### FLEUR reports from AiiDA database
@@ -181,6 +181,19 @@ dft-report-aiida --engine crystal --skip-errors --max-duration 0 --from-date 202
 The `--max-duration 200` (default) filters out stalled phonon calculations with inflated `mtime - ctime` (some show durations of 6000+ hours / 250+ days, which is a measurement artifact, not real compute time). Set `--max-duration 0` to include them.
 
 Phonon frequencies are parsed from the `MODES ... FREQUENCIES (CM**-1) (THZ)` block in the retrieved `OUTPUT` file. Seebeck data is parsed from `SEEBECK.DAT` in the retrieved repository. Silent-failed transport calcs (`exit_status=0` but `SEEBECK.DAT` contains only a header, no data) are automatically dropped from the summary.
+
+
+### ABACUS reports from AiiDA database
+
+dft-report-aiida --engine abacus [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD] [--skip-errors] [--calc-type TYPE] [--no-strict-filter] [--output-dir DIR]
+
+ABACUS calculations are read from the database like those of the other engines, so this command needs the extra `aiida` (`pip install .[aiida]`).
+
+- The structure comes from the relaxed structure stored as output of a relaxation, and from the input structure of an SCF run.
+- The energy, forces and stress come from the results stored with the calculation when it was parsed.
+- The band gap, Fermi level (for ABACUS 3.11), number of SCF steps and the convergence flags are read from the log kept with the calculation, with the parser of the file-based report, so both reports give the same numbers.
+
+Failed ABACUS calculations are listed in `report_abacus_<timestamp>.txt`.
 
 
 ## Python API

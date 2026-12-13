@@ -456,6 +456,8 @@ def scan_aiida_calculations(
         filters["process_type"] = {"like": "%crystal%"}
     elif engine == "fleur":
         filters["process_type"] = {"like": "%fleur%"}
+    elif engine == "abacus":
+        filters["process_type"] = {"like": "%abacus%"}
 
     print("Querying AiiDA database...")
     qb = QueryBuilder()
@@ -529,6 +531,9 @@ def scan_aiida_calculations(
                 ):
                     summary["cost"] = round(duration * rate, 2)
 
+        if engine == "abacus":
+            enrich_abacus_summary(summary, load_node(pk))
+
         if engine == "fleur":
             fleur_uuids.append(uuid)
         elif engine == "crystal":
@@ -556,14 +561,10 @@ def scan_aiida_calculations(
     # (WorkChainNode, not CalcJobNode — missed by the main query)
     from aiida.orm import WorkChainNode as _WCN
 
-    wc_filters: dict[str, Any] = {
-        "process_type": {
-            "or": [
-                {"like": "%phonopy.fleur%"},
-                {"like": "%phonopy.abacus%"},
-            ]
-        }
-    }
+    phonopy_types = {"fleur": ["%phonopy.fleur%"], "abacus": ["%phonopy.abacus%"]}.get(
+        engine, ["%phonopy.fleur%", "%phonopy.abacus%"]
+    )
+    wc_filters: dict[str, Any] = {"process_type": {"or": [{"like": t} for t in phonopy_types]}}
     if date_filter:
         wc_filters["ctime"] = date_filter
     qb_wc = QueryBuilder()
@@ -881,6 +882,75 @@ def _enrich_with_structure_fast(
                     print(f"  FLEUR structure: {done}/{len(fleur_uuid_set)}")
 
 
+def _node_output(calc, name: str):
+    """Return the output node ``name`` of ``calc``, or None when it does not exist."""
+    try:
+        return getattr(calc.outputs, name)
+    except Exception:
+        return None
+
+
+def _retrieved_abacus_log(calc):
+    """Return the ABACUS log kept in the retrieved outputs as ``(text, calculation type)``."""
+    retrieved = _node_output(calc, "retrieved")
+    if retrieved is None:
+        return None
+    prefixes = [""] + [
+        f"{name}/" for name in sorted(retrieved.list_object_names()) if name.startswith("OUT.")
+    ]
+    for prefix in prefixes:
+        for mode in ("scf", "relax", "cell-relax"):
+            try:
+                with retrieved.open(f"{prefix}running_{mode}.log", "rb") as source:
+                    return source.read().decode("utf-8", "ignore"), mode
+            except Exception:
+                continue
+    return None
+
+
+def enrich_abacus_summary(summary: dict, calc) -> None:
+    """
+    Fill the ABACUS fields of ``summary`` from the nodes of the CalcJob ``calc``.
+
+    The structure comes from ``outputs.structure`` or ``inputs.structure``. The
+    energy, forces and stress come from ``outputs.misc``. The quantities it
+    does not hold (band gap, Fermi level of ABACUS 3.11, number of SCF steps and
+    the convergence flags) are read from the retrieved log with the parser of
+    the file-based report, so both reports give the same numbers.
+    """
+    from dft_organizer.abacus_parser import parse_abacus_log, structure_fields
+
+    structure = _node_output(calc, "structure")
+    if structure is None:
+        try:
+            structure = calc.inputs.structure
+        except Exception:
+            structure = None
+    if structure is not None:
+        try:
+            summary.update(structure_fields(structure.get_ase()))
+        except Exception:
+            pass
+
+    log = _retrieved_abacus_log(calc)
+    results = parse_abacus_log(log[0], log[1]) if log else {}
+    for key in ("scf_steps", "scf_converged", "relaxation_converged", "bandgap", "bandgap_up", "bandgap_dw"):
+        summary[key] = results.get(key)
+    if "calc_type" in results:
+        summary["calc_type"] = results["calc_type"]
+    misc = _node_output(calc, "misc")
+    values = misc.get_dict() if misc is not None else {}
+    try:
+        energy = float(values.get("total_energy")) if values.get("total_energy") else results.get("total_energy")
+    except ValueError:
+        energy = results.get("total_energy")
+    summary["total_energy"] = energy
+    fermi = values.get("fermi_level")
+    summary["fermi_energy"] = fermi if fermi is not None else results.get("fermi_energy")
+    for key in ("final_forces", "final_stress", "force_unit", "stress_unit"):
+        summary[key] = values.get(key) if values.get(key) is not None else results.get(key)
+
+
 def _retrieved_file_text(calc, fname: str) -> str | None:
     """Read a file from a CalcJobNode retrieved repository as text (utf-8, tolerant)."""
     try:
@@ -1119,7 +1189,15 @@ _SUMMARY_CSV_COLUMNS = [
 # ``cell`` is represented by the a,b,c,alpha,beta,gamma columns; ``numbers`` and
 # ``symbols`` are represented by ``composition_n_atoms``; ``positions`` is just
 # too verbose. They all remain in the JSON dump for full traceability.
-_CSV_DROP_COLUMNS = ["positions", "cell", "numbers", "symbols", "mpds_id"]
+_CSV_DROP_COLUMNS = [
+    "positions",
+    "cell",
+    "numbers",
+    "symbols",
+    "mpds_id",
+    "final_forces",
+    "final_stress",
+]
 
 
 def _passes_strict_filter(summary: dict) -> bool:
@@ -1227,6 +1305,7 @@ def save_aiida_reports(
 
     error_dict_crystal = {}
     error_dict_fleur = {}
+    error_dict_abacus = {}
     for s in summary_store:
         if s.get("exit_status") is not None and s.get("exit_status") != 0:
             engine = s.get("engine", "unknown")
@@ -1241,6 +1320,10 @@ def save_aiida_reports(
                 )
             elif engine == "fleur":
                 error_dict_fleur.setdefault(error_key, []).append(
+                    label or s.get("uuid", "")
+                )
+            elif engine == "abacus":
+                error_dict_abacus.setdefault(error_key, []).append(
                     label or s.get("uuid", "")
                 )
             else:
@@ -1274,7 +1357,18 @@ def save_aiida_reports(
                 f.write("\n")
         print(f"FLEUR error report saved to: {error_path}")
 
-    if not error_dict_crystal and not error_dict_fleur:
+    if error_dict_abacus:
+        error_path = save_dir / f"report_abacus_{time_now}.txt"
+        with open(error_path, "w") as f:
+            f.write("---------REPORT ABACUS ERROR---------\n")
+            for error_key, dirs in error_dict_abacus.items():
+                f.write(f"{error_key}\nCalculations:\n")
+                for d in dirs:
+                    f.write(f"  - {d}\n")
+                f.write("\n")
+        print(f"ABACUS error report saved to: {error_path}")
+
+    if not error_dict_crystal and not error_dict_fleur and not error_dict_abacus:
         print("No errors found (all calculations completed successfully).")
 
     print(f"Total calculations in report: {len(summary_store)}")
