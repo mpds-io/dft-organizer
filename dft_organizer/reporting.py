@@ -14,6 +14,7 @@ import numpy as np
 
 from dft_organizer.abacus_parser import find_abacus_log, parse_abacus_output
 from dft_organizer.aiida_utils import extract_uuid_from_path
+from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 from dft_organizer.utils import detect_engine, get_table_string
 from dft_organizer.pricing import get_cloud_rate, get_cost
@@ -374,9 +375,13 @@ def scan_calculations(
     error_dict_crystal: dict = {}
     error_dict_fleur: dict = {}
     phonon_store: list[dict[str, Any]] = []
+    phonopy_files: list[Path] = []
+    calculations: dict[Path, list[dict]] = {}
 
     for dirpath, dirnames, filenames in os.walk(root_path, topdown=False):
         current_dir = Path(dirpath)
+        if "qpoints.yaml" in filenames and (current_dir / "qpoints.yaml").is_file():
+            phonopy_files.append(current_dir / "qpoints.yaml")
         abacus_log = find_abacus_log(current_dir, filenames)
         if abacus_log:
             if current_dir.name.startswith("OUT.") and find_abacus_log(
@@ -392,6 +397,7 @@ def scan_calculations(
                 output_path=str(abacus_log),
                 calc_date=datetime.fromtimestamp(abacus_log.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             )
+            register_calculation(calculations, summary, calc_dir)
             if calculation_type not in ("all", summary["calc_type"]):
                 continue
             if skip_errors and summary["exit_status"] != 0:
@@ -433,15 +439,15 @@ def scan_calculations(
                 if refined != "properties":
                     calc_type = refined
 
-            if calculation_type != "all" and calc_type != calculation_type:
-                continue
-
             summary["output_path"] = str(output_path)
             summary["engine"] = engine
             summary["calc_type"] = calc_type
             summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
+            register_calculation(calculations, summary, current_dir)
+            if calculation_type != "all" and calc_type != calculation_type:
+                continue
             if skip_errors and math.isnan(summary.get('duration', float('nan'))):
                 continue
             summary_store.append(summary)
@@ -468,6 +474,7 @@ def scan_calculations(
             summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
+            register_calculation(calculations, summary, current_dir)
             if skip_errors and math.isnan(summary.get('duration', float('nan'))):
                 continue
             summary_store.append(summary)
@@ -484,6 +491,14 @@ def scan_calculations(
             error_dict_fleur = make_report_fleur(
                 current_dir, filenames, error_dict_fleur
             )
+
+    if calculation_type in ("all", "phonon"):
+        for path in phonopy_files:
+            row = qpoints_summary(path, calculations.get(path.parent.parent, []))
+            if "details" in row:
+                append_details(row, phonon_store)
+            if not skip_errors or row["exit_status"] == 0:
+                summary_store.append(row)
 
     if aiida and summary_store:
         aiida_rows = [row for row in summary_store if row["engine"] != "abacus"]
@@ -592,7 +607,7 @@ def save_reports(
                 "MAXCYCLE", "TOLDEE", "TOLLDENS", "TOLLGRID", "SHRINK",
                 "t1", "t5", "k", "H", "smear", "spin", "TOLINTEG",
                 "positions", "cell", "numbers", "symbols", "mpds_id",
-                "final_forces", "final_stress",
+                "final_forces", "final_stress", "details",
             }
             flat_summary = []
             for row in csv_store:
@@ -653,6 +668,16 @@ def save_reports(
         report = save_dir / f"report_abacus_{time_now}.txt"
         report.write_text("\n".join(abacus_errors) + "\n", encoding="utf-8")
         print(f"ABACUS error report saved to: {report}")
+
+    phonopy_errors = [
+        f"{row['output_path']}: {row['exit_message']}"
+        for row in summary_store
+        if row.get("source") == "phonopy" and row.get("exit_message")
+    ]
+    if phonopy_errors:
+        report = save_dir / f"report_phonopy_{time_now}.txt"
+        report.write_text("\n".join(phonopy_errors) + "\n", encoding="utf-8")
+        print(f"Phonopy q-point report saved to: {report}")
 
     if error_dict_fleur:
         print_report_fleur(error_dict_fleur)

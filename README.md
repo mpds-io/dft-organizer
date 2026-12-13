@@ -92,6 +92,13 @@ ABACUS calculations are read from their files, so no AiiDA profile is needed. Ex
 The ABACUS logs and structure files are parsed by the `aiida-abacus` package. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
 
 
+### Phonopy q-points from files
+
+A Phonopy `qpoints.yaml` file found under `--path` is reported as a `phonon` row for every engine. The file holds the frequencies at explicit q-points, but neither a formula nor an engine, so the row takes them from the calculations stored next to it whose cell is a whole multiple of the primitive cell of the q-points. When no successful calculation matches, or the matching calculations differ, the row is kept without a formula and listed in `report_phonopy_<timestamp>.txt`. `phonon_summary_<timestamp>.csv` lists the frequency of every mode of the identified files.
+
+The check does not show that the geometry was optimized with the same engine and basis as the phonon run. The AiiDA database holds that information.
+
+
 ### Generate reports from AiiDA database (no archiving)
 
 dft-report-aiida [--label LABEL] [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD] [--calc-type TYPE] [--skip-errors] [--engine ENGINE] [--max-duration HOURS] [--skip-displacement] [--no-strict-filter] [--provider PROVIDER] [--machine-type PLAN] [--output-dir DIR]
@@ -269,7 +276,7 @@ Output files:
 - `output_path`         Full path to the main OUTPUT file for this calculation.
 - `uuid`                Calculation UUID (only in AiiDA mode, extracted from directory layout).
 - `calc_type`           Calculation type: `scf`, `optimise`, `phonon`, `transport`, `electron`, `elastic`, `struct`, `hform`. In AiiDA-DB mode, `scf` rows whose retrieved repository contains `SEEBECK.DAT` are reclassified as `transport`.
-- `has_phonons`         True when CRYSTAL phonon frequencies were parsed (AiiDA-DB mode, `calc_type == 'phonon'`).
+- `has_phonons`         True when phonon frequencies were parsed: CRYSTAL frequencies (AiiDA-DB mode, `calc_type == 'phonon'`) or a Phonopy `qpoints.yaml` file (reports from files).
 - `phonon_freq_min`     Minimum phonon frequency in THz across all q-points.
 - `phonon_freq_max`     Maximum phonon frequency in THz across all q-points.
 - `phonon_n_imag`       Number of imaginary (unstable) phonon modes (THz < -1e-3).

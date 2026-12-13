@@ -1,0 +1,160 @@
+"""Read the q-point frequencies written by Phonopy and link them to a calculation.
+
+Phonopy writes ``qpoints.yaml`` for the QPOINTS mode. The file holds the
+frequencies at explicit q-points and the reciprocal lattice of the primitive
+cell, but neither the chemical formula nor the engine that computed the forces.
+The file is therefore reported together with the calculation it was computed
+for, found among the calculations stored next to it.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from dft_organizer.crystal_parser.properties.phonon import IMAG_THRESHOLD_THZ
+
+# Relative tolerance for the ratio between a cell volume and the primitive cell volume
+VOLUME_TOLERANCE = 0.01
+
+
+def parse_qpoints(path: Path) -> dict | None:
+    """Summarize a Phonopy ``qpoints.yaml``; returns None when it cannot be read."""
+    try:
+        data = yaml.safe_load(Path(path).read_text())
+        points = data["phonon"]
+        reciprocal = np.array(data["reciprocal_lattice"], dtype=float)
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+        return None
+    details = []
+    frequencies = []
+    for point in points:
+        q_point = [float(value) for value in point["q-position"]]
+        for branch, band in enumerate(point["band"], start=1):
+            frequency = float(band["frequency"])
+            if not math.isfinite(frequency):
+                return None
+            imaginary = frequency < -IMAG_THRESHOLD_THZ
+            details.append({
+                "q_point": q_point,
+                "branch_index": branch,
+                "frequency_thz": frequency,
+                "is_imaginary": imaginary,
+            })
+            frequencies.append(frequency)
+    if not frequencies or reciprocal.shape != (3, 3):
+        return None
+    values = np.array(frequencies)
+    determinant = abs(np.linalg.det(reciprocal))
+    return {
+        "source_file": str(path),
+        "has_phonons": True,
+        "phonon_modes_count": len(points[0]["band"]),
+        "phonon_n_imag": sum(detail["is_imaginary"] for detail in details),
+        "phonon_freq_min": float(values.min()),
+        "phonon_freq_max": float(values.max()),
+        "phonon_freq_mean": float(values.mean()),
+        "phonon_freq_std": float(values.std()),
+        "details": details,
+        "primitive_volume": 1.0 / determinant if determinant > 0 else None,
+    }
+
+
+def register_calculation(calculations: dict, row: dict, directory: Path) -> None:
+    """Remember a calculation as a possible reference for q-points stored next to it.
+
+    Only calculations with a chemical formula are kept: the others have no cell
+    to compare with.
+    """
+    if not row.get("chemical_formula"):
+        return
+    calculations.setdefault(directory.parent, []).append(row)
+
+
+def cell_volume(row: dict) -> float | None:
+    """Volume of the cell described by the lattice parameters of a summary row."""
+    try:
+        a, b, c, alpha, beta, gamma = (float(row[key]) for key in ("a", "b", "c", "alpha", "beta", "gamma"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    cosines = [math.cos(math.radians(angle)) for angle in (alpha, beta, gamma)]
+    ca, cb, cg = cosines
+    radicand = 1 - ca * ca - cb * cb - cg * cg + 2 * ca * cb * cg
+    return a * b * c * math.sqrt(radicand) if radicand > 0 else None
+
+
+def find_calculation(candidates: list[dict], primitive_volume: float | None):
+    """
+    Return a calculation the q-points belong to, and why none was chosen.
+
+    A calculation qualifies when the volume of its cell is a whole multiple of
+    the volume of the primitive cell reported by Phonopy. The force
+    calculations on supercells qualify as well as the calculation on the unit
+    cell, so all qualifying successful calculations must share their formula
+    and engine. Nothing is chosen when they do not.
+    """
+    if primitive_volume is None:
+        return None, "The primitive cell of qpoints.yaml could not be read"
+    compatible = []
+    for row in candidates:
+        volume = cell_volume(row)
+        if volume is None or volume <= 0:
+            continue
+        ratio = volume / primitive_volume
+        if abs(ratio - round(ratio)) <= VOLUME_TOLERANCE * ratio:
+            compatible.append(row)
+    if not compatible:
+        return None, "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
+    successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
+    if not successful:
+        return None, "The calculations with a matching cell did not finish successfully"
+    if len({(row.get("chemical_formula"), row.get("engine")) for row in successful}) > 1:
+        return None, "Different calculations match the Phonopy primitive cell"
+    return max(successful, key=lambda row: row.get("calc_date") or ""), None
+
+
+def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
+    """Build the summary row of a ``qpoints.yaml`` file, identified by a calculation when possible."""
+    row = {
+        "source": "phonopy",
+        "calc_type": "phonon",
+        "output_path": str(path),
+        "calc_date": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        "has_phonons": False,
+        "exit_status": 1,
+    }
+    parsed = parse_qpoints(path)
+    if parsed is None:
+        row["exit_message"] = "The q-point frequencies could not be read"
+        return row
+    row["exit_status"] = 0
+    calculation, message = find_calculation(candidates, parsed["primitive_volume"])
+    if calculation is None:
+        row["exit_message"] = message
+    row.update({key: parsed[key] for key in parsed if key != "details"})
+    for key in ("engine", "chemical_formula"):
+        row[key] = calculation.get(key) if calculation else None
+    row["linked_output_path"] = calculation["output_path"] if calculation else None
+    if calculation is not None:
+        row["details"] = parsed["details"]
+    return row
+
+
+def append_details(row: dict, phonon_store: list[dict]) -> None:
+    """Add the frequency of every mode of an identified q-points row to the phonon table."""
+    for detail in row["details"]:
+        phonon_store.append({
+            "engine": row["engine"],
+            "chemical_formula": row["chemical_formula"],
+            "output_path": row["source_file"],
+            "q_point": detail["q_point"],
+            "branch_index": detail["branch_index"],
+            "frequency_thz": detail["frequency_thz"],
+            "is_imaginary": detail["is_imaginary"],
+            "temperature_k": None,
+            "modes_count": row["phonon_modes_count"],
+        })
