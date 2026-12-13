@@ -101,7 +101,7 @@ CRYSTAL and FLEUR calculations are read from their `OUTPUT` / `out.xml` files, s
 - `scf_converged`, `scf_iterations_total`, `scf_iterations_last`, `ionic_steps`. CRYSTAL: `scf_conv`, the per-step SCF cycle counts of `ncycles`; `ionic_steps` is filled for geometry optimizations only. FLEUR: `number_of_iterations(_total)` of `out.xml`; `scf_converged` is the heuristic `density_convergence < 1e-4` because FLEUR writes no explicit convergence flag.
 - `exit_status` / `exit_message`: `0` when the SCF ended with convergence and, for CRYSTAL optimizations, the geometry converged; otherwise `1` with a message — no final energy, SCF not converged, or relaxation not converged (the ABACUS semantics). Properties-only CRYSTAL outputs keep no exit status.
 
-A damaged `OUTPUT` or `out.xml` no longer fails the whole report: the row becomes a placeholder with the parse error in `exit_message`. Rows with `exit_status == 1` are dropped from the CSV by the strict filter, skipped by `--skip-errors` and listed in `report_crystal_<timestamp>.txt` / `report_fleur_<timestamp>.txt`.
+A damaged `OUTPUT` or `out.xml` no longer fails the whole report: a truncated `out.xml` is still recognized as FLEUR, and the row becomes a placeholder with the parse error in `exit_message`. Rows with `exit_status == 1` are dropped from the CSV by the strict filter, skipped by `--skip-errors` and listed in `report_crystal_<timestamp>.txt` / `report_fleur_<timestamp>.txt`.
 
 Known limits: the text FLEUR fallback (old runs with `out` instead of `out.xml`) carries no final energy, so such rows are always marked as failed; CRYSTAL forces and stresses are not printed in the OUTPUT and stay empty; `magnetic_moment` is filled for spin-polarized FLEUR runs only.
 

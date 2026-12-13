@@ -139,6 +139,30 @@ def test_report_keeps_failed_rows_out_of_csv_and_lists_them(tmp_path):
     assert str(incomplete / "OUTPUT") in report
 
 
+def test_report_lists_broken_fleur_xml_as_failed(tmp_path):
+    data = tmp_path / "calculations"
+    fleur_dir = data / "broken_run"
+    fleur_dir.mkdir(parents=True)
+    shutil.copy(FLEUR / "broken_out.xml", fleur_dir / "out.xml")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--output-dir", str(output)],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = json.loads(next(output.glob("summary_*.json")).read_text())
+    row = next(r for r in rows if r["engine"] == "fleur")
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == "Calculation did not finish: no final energy"
+
+    report = next(output.glob("report_fleur_*.txt")).read_text()
+    assert str(fleur_dir / "out.xml") in report
+    csv_files = list(output.glob("summary_*.csv"))
+    assert not csv_files or str(fleur_dir / "out.xml") not in csv_files[0].read_text()
+
+
 def test_skip_errors_drops_failed_calculations(tmp_path):
     converged, incomplete, fleur_dir = build_tree(tmp_path)
     output = tmp_path / "reports"
