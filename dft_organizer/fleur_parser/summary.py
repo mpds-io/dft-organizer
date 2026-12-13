@@ -9,6 +9,8 @@ from ase.geometry import cell_to_cellpar
 
 from dft_organizer.ase_utils import get_formula 
 
+_HARTREE_TO_EV = 27.2114
+
 
 def round_floats(obj, ndigits: int = 2):
     """Recursively round all numeric values in dict/list/tuple to ndigits; keep NaN/Inf."""
@@ -27,6 +29,8 @@ def round_floats(obj, ndigits: int = 2):
 
     if isinstance(obj, (int, float)):
         if isinstance(obj, float) and not math.isfinite(obj):
+            return obj
+        if isinstance(obj, int):
             return obj
         return round(float(obj), ndigits)
 
@@ -60,7 +64,14 @@ def parse_fleur_out_xml(filename: Path) -> dict:
                 "alpha": float("nan"),
                 "beta": float("nan"),
                 "gamma": float("nan"),
-                "chemical_formula": float("nan")
+                "chemical_formula": float("nan"),
+                "total_energy": float("nan"),
+                "fermi_energy": float("nan"),
+                "scf_converged": None,
+                "scf_iterations_total": None,
+                "scf_iterations_last": None,
+                "exit_status": 1,
+                "exit_message": f"FLEUR out.xml could not be parsed: {e}"
                 }
         print(f"Error parsing file {filename}: {e}")
         return results
@@ -72,6 +83,53 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     results["duration"] = walltime_sec / 3600 if walltime_sec else float("nan")
 
     results["bandgap"] = parsed_data.get("bandgap", float("nan"))
+
+    # physics results; masci_tools returns ``energy`` in eV and
+    # ``fermi_energy`` in Hartree
+    energy = parsed_data.get("energy")
+    if energy is None:
+        energy_hartree = parsed_data.get("energy_hartree")
+        try:
+            energy = (
+                float(energy_hartree) * _HARTREE_TO_EV
+                if energy_hartree is not None
+                else None
+            )
+        except (TypeError, ValueError):
+            energy = None
+    results["total_energy"] = energy
+    fermi = parsed_data.get("fermi_energy")
+    try:
+        results["fermi_energy"] = (
+            round(float(fermi) * _HARTREE_TO_EV, 6) if fermi is not None else None
+        )
+    except (TypeError, ValueError):
+        results["fermi_energy"] = None
+    for key, source in (
+        ("scf_iterations_total", "number_of_iterations_total"),
+        ("scf_iterations_last", "number_of_iterations"),
+    ):
+        value = parsed_data.get(source)
+        try:
+            results[key] = int(value) if value is not None else None
+        except (TypeError, ValueError):
+            results[key] = None
+    denconv = parsed_data.get("density_convergence")
+    try:
+        results["scf_converged"] = (
+            float(denconv) < 1e-4 if denconv is not None else None
+        )
+    except (TypeError, ValueError):
+        results["scf_converged"] = None
+    spins = parsed_data.get("spin_dependent_charge_total")
+    if isinstance(spins, (list, tuple)) and len(spins) == 2:
+        try:
+            results["magnetic_moment"] = round(abs(float(spins[0]) - float(spins[1])), 4)
+        except (TypeError, ValueError):
+            pass
+    results["exit_status"] = 0 if energy is not None else 1
+    if results["exit_status"]:
+        results["exit_message"] = "Calculation did not finish: no final energy"
 
     results["fleur_modes"] = parsed_data.get("fleur_modes", {})
 
@@ -150,5 +208,11 @@ def parse_fleur_output(filename: Path) -> dict:
 
     results["sum_sq_disp"] = float("nan")
     results["rmsd_disp"] = float("nan")
+    results["total_energy"] = float("nan")
+    results["fermi_energy"] = float("nan")
+    results["exit_status"] = 1
+    results["exit_message"] = (
+        "Text FLEUR output does not contain the final energy; parse out.xml instead"
+    )
 
     return round_floats(results, 2)

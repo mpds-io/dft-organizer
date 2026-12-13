@@ -30,7 +30,7 @@ dft-pack --path <directory_path> [--report|--no-report] [--aiida|--no-aiida] [--
 - `--no-report`    Skip report generation
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with errors to create summary table
+- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
 
 Creates:
 
@@ -48,7 +48,7 @@ dft-unpack --path <archive_or_directory_path> [--report|--no-report] [--aiida|--
 - `--no-report`    Skip report generation
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with errors to create summary table
+- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
 
 Creates under parent directory:
 - `summary_<timestamp>.csv`
@@ -67,7 +67,7 @@ dft-report --path <directory_path> [--aiida|--no-aiida] [--skip-errors|--no-skip
 - `--path`         Root directory containing calculations
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with errors to create summary table
+- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
 - `--calc-type`    Filter by calculation type: `scf`, `optimise`, `phonon`, `transport`, `elastic`, `electron`, `properties`, or `all` (default). For CRYSTAL, `phonon`/`transport`/`elastic`/`electron` are detected from sibling files (`SEEBECK.DAT`, `PHONON.DAT`/`FREQ.DAT`, `ELASTIC.DAT`, `BAND.DAT`/`DOSS.DAT`) or keywords in the OUTPUT file.
 - `--no-strict-filter`  Disable the strict CSV filter (by default, rows with `exit_status != 0` or no `chemical_formula` are dropped from the CSV; the JSON keeps everything).
 - `--engine`            Only include calculations of this engine: `crystal`, `fleur` or `abacus`. All engines are read by default.
@@ -90,6 +90,20 @@ ABACUS calculations are read from their files, so no AiiDA profile is needed. Ex
 - The JSON also keeps the cell, atomic positions, forces, stress and the calculations that failed.
 
 The ABACUS logs and structure files are parsed by the `aiida-abacus` package. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
+
+
+### CRYSTAL and FLEUR reports from files
+
+CRYSTAL and FLEUR calculations are read from their `OUTPUT` / `out.xml` files, so no AiiDA profile is needed. Alongside the geometry and the band gap, the reports now carry the same physics fields as the ABACUS ones:
+
+- `total_energy` (eV). CRYSTAL: pycrystal, which converts the Hartree `TOTAL ENERGY(DFT)(AU)` of the last SCF cycle. FLEUR: `energy` of `out.xml`, converted from `energy_hartree` when absent.
+- `fermi_energy` (eV). CRYSTAL: the last `FERMI ENERGY: ... Ha` line of the OUTPUT (printed by the band analysis of conductors; empty otherwise). FLEUR: `fermi_energy` of `out.xml` (Hartree, converted).
+- `scf_converged`, `scf_iterations_total`, `scf_iterations_last`, `ionic_steps`. CRYSTAL: `scf_conv`, the per-step SCF cycle counts of `ncycles`; `ionic_steps` is filled for geometry optimizations only. FLEUR: `number_of_iterations(_total)` of `out.xml`; `scf_converged` is the heuristic `density_convergence < 1e-4` because FLEUR writes no explicit convergence flag.
+- `exit_status` / `exit_message`: `0` when the SCF ended with convergence and, for CRYSTAL optimizations, the geometry converged; otherwise `1` with a message — no final energy, SCF not converged, or relaxation not converged (the ABACUS semantics). Properties-only CRYSTAL outputs keep no exit status.
+
+A damaged `OUTPUT` or `out.xml` no longer fails the whole report: the row becomes a placeholder with the parse error in `exit_message`. Rows with `exit_status == 1` are dropped from the CSV by the strict filter, skipped by `--skip-errors` and listed in `report_crystal_<timestamp>.txt` / `report_fleur_<timestamp>.txt`.
+
+Known limits: the text FLEUR fallback (old runs with `out` instead of `out.xml`) carries no final energy, so such rows are always marked as failed; CRYSTAL forces and stresses are not printed in the OUTPUT and stay empty; `magnetic_moment` is filled for spin-polarized FLEUR runs only.
 
 
 ### Phonopy q-points from files

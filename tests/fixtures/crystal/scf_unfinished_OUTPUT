@@ -1,0 +1,729 @@
+CRYSTAL by AiiDA
+EXTERNAL
+OPTGEOM
+HESSIDEN
+TOLDEE
+9
+ENDOPT
+END
+299 11
+INPUT
+39.0 0 1 1 1 1 1
+25.23943442 1109.05253371 0
+8.5745044 175.31877724 0
+9.4546073 124.58681414 0
+6.27339051 29.55192708 0
+17.35145618 -77.64107478 0
+0 1 5 8.0 1.0
+428.896344   0.011347   0.024972
+101.921332   -0.089463   0.111065
+27.296814   1.257146   0.170458
+12.689099   -2.663464   -0.061450
+6.666040   -0.846145   -0.413495
+0 1 3 8.0 1.0
+9.803733   -0.403731   0.008819
+5.418157   0.857809   0.215300
+2.385293   0.494803   0.411531
+0 1 2 0.0 1.0
+2.497652   -0.224077   0.900697
+0.848634   1.115779   0.481039
+0 1 1 2.0 1.0
+0.298530   1.000000   1.000000
+0 3 6 10.0 1.0
+109.626465   0.005088
+33.723354   0.023554
+5.145487   0.129374
+4.139093   0.381459
+2.047929   0.264975
+2.022843   0.163024
+0 3 1 0.0 1.0
+0.841005   1.000000
+0 4 4 11.0 1.0
+75.458825   0.004076
+27.128573   0.028551
+11.215643   0.103057
+4.940997   0.265591
+0 4 3 0.0 1.0
+2.412430   0.408319
+1.478208   0.214475
+0.833887   0.294326
+0 4 1 0.0 1.0
+0.353593   1.000000
+0 5 1 0.0 1.0
+0.900000   1.000000
+0 5 1 0.0 1.0
+0.300000   1.000000
+99 0
+END
+DFT
+PBE0
+SPIN
+XLGRID
+TOLLDENS
+8
+TOLLGRID
+16
+END
+SHRINK
+16 48
+SMEAR
+0.2
+TOLDEE
+9
+FMIXING
+90
+BIPOSIZE
+256000000
+EXCHSIZE
+256000000
+MAXCYCLE
+150
+TOLINTEG
+8  8  8  8  30
+DIISALLK
+PPAN
+END
+ PROCESS            1  OF            8  WORKING
+ PROCESS            2  OF            8  WORKING
+ PROCESS            3  OF            8  WORKING
+ PROCESS            4  OF            8  WORKING
+ PROCESS            5  OF            8  WORKING
+ PROCESS            7  OF            8  WORKING
+ PROCESS            6  OF            8  WORKING
+ PROCESS            0  OF            8  WORKING
+
+         
+ *******************************************************************************
+ *                                                                             *
+ *                               CRYSTAL23                                     *
+ *                      public : 1.0.1 - October 2022                          *
+ *                       HTTP://WWW.CRYSTAL.UNITO.IT                           *
+ *                                                                             *
+ *                              MAIN AUTHORS                                   *
+ *                                                                             *
+ *  R. DOVESI(1,11), V.R. SAUNDERS(2), C. ROETTI(1,11), R. ORLANDO(1,11),      *
+ *  C.M. ZICOVICH-WILSON(1,3), F. PASCALE(4), B. CIVALLERI(1,11),              *
+ *  K. DOLL(5), N.M. HARRISON(6), I.J. BUSH(7), Ph. D'ARCO(8),                 *
+ *  M. LLUNELL(9), M. CAUSA'(10), Y. NOEL(8), L. MASCHIO(1,11), A. ERBA(1,11)  *
+ *  M. RE'RAT(14), S. CASASSA(1,11), B.G. SEARLE(2), J.K. DESMARAIS(1)         *
+ *                                                                             *
+ *        CONTRIBUTIONS TO THE CODE HAVE ALSO BEEN GIVEN BY                    *
+ *                                                                             *
+ *  M. FERRABONE(1,11), M. DE LA PIERRE(1,11), M. FERRERO(1,11),               *
+ *  J. BAIMA(1,11), E. ALBANESE(1,11), M.F. PEINTINGER(12), R. BAST(13),       *
+ *  B. KIRTMAN(15), V. LACIVITA(1,11), R. DEMICHELIS(1,16)                     *
+ *  G. BRANDEBURG(17), S. SALUSTRO(1,11), G. SANSONE(1,11)                     *
+ *  M.T. RUGGIERO(18), L.E. DAGA(1), L. DONA'(1), A. COSSARD(1)                *
+ *                                                                             *
+ * (1) THEORETICAL CHEMISTRY GROUP - UNIVERSITA' DI TORINO - TORINO (ITALY)    *
+ * (2) SCIENTIFIC COMPUTING DEPARTMENT - STFC DARESBURY (UK)                   *
+ * (3) UNIVERSIDAD AUTONOMA DEL ESTADO DE MORELOS - CUERNAVACA (MEXICO)        *
+ * (4) UNIVERSITE' DE LORRAINE - NANCY (FRANCE)                                *
+ * (5) UNIVERSITAET STUTTGART- STUTTGART (GERMANY)                             *
+ * (6) IMPERIAL COLLEGE - LONDON (UK)                                          *
+ * (7) SCIENTIFIC COMPUTING DEPARTMENT - STFC RAL (UK)                         *
+ * (8) UPMC - SORBONNE UNIVERSITES - PARIS (FRANCE)                            *
+ * (9) UNIVERSIDAD DE BARCELONA - BARCELONA (SPAIN)                            *
+ *(10) UNIVERSITA' DI NAPOLI "FEDERICO II" - NAPOLI (ITALY)                    *
+ *(11) NIS - NANOSTRUCTURED INTERFACES AND SURFACES - TORINO (ITALY)           *
+ *(12) MPI FUER CHEMISCHE ENERGIEKONVERSION - MUELHEIM AN DER RUHR (GERMANY)   *
+ *(13) UNIVERSITY OF TROMSO - TROMSO (NORWAY)                                  *
+ *(14) UNIVERSITE' DE PAU ET DES PAYS DE L'ADOUR - PAU (FRANCE)                *
+ *(15) UNIVERSITY OF CALIFORNIA SANTA BARBARA - SANTA BARBARA (USA)            *
+ *(16) CURTIN UNIVERSITY - PERTH (AUSTRALIA)                                   *
+ *(17) UNIVERSITY COLLEGE LONDON - LONDON (UK)                                 *
+ *(18) UNIVERSITY OF VERMONT - BURLINGTON (USA)                                *
+ *                                                                             *
+ *******************************************************************************
+ EEEEEEEEEE STARTING  DATE 01 11 2025 TIME 02:46:03.4
+ CRYSTAL by AiiDA                                                                
+ filename=fort.34                        0           0
+
+ GEOMETRY INPUT FROM EXTERNAL FILE (FORTRAN UNIT 34)
+ 3D - CRYSTAL 
+
+ *******************************************************************************
+ LATTICE PARAMETERS  (ANGSTROMS AND DEGREES) - PRIMITIVE CELL
+       A          B          C        ALPHA      BETA     GAMMA        VOLUME
+    4.06304    4.06304    4.06304    60.00000  60.00000  60.00000     47.428225
+ INFORMATION **** CHKGRP **** REORDERING INVERSION OP - ORIGINAL LBL =          33
+
+ NUMBER OF IRREDUCIBLE ATOMS IN THE CELL:    1
+
+ CARTESIAN COORDINATES (ANGSTROM) - IRREDUCIBLE ATOMS AND SYMMETRY RELATED
+
+ AT.IRR.  AT  AT.N.          X                   Y                   Z
+     1     1   299    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+ NUMBER OF SYMMETRY OPERATORS         :   48
+ *******************************************************************************
+ LATTICE PARAMETERS (ANGSTROMS AND DEGREES) - BOHR = 0.5291772083 ANGSTROM
+ PRIMITIVE CELL - CENTRING CODE 5/0 VOLUME=    47.428225 - DENSITY  8.826 g/cm^3
+         A              B              C           ALPHA      BETA       GAMMA 
+     4.06303556     4.06303556     4.06303556    60.000000  60.000000  60.000000
+ *******************************************************************************
+ ATOMS IN THE ASYMMETRIC UNIT    1 - ATOMS IN THE UNIT CELL:    1
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T 299 ES    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+
+ TRANSFORMATION MATRIX PRIMITIVE-CRYSTALLOGRAPHIC CELL
+ -1.0000  1.0000  1.0000  1.0000 -1.0000  1.0000  1.0000  1.0000 -1.0000
+
+ *******************************************************************************
+ CRYSTALLOGRAPHIC CELL (VOLUME=        189.71290094)
+         A              B              C           ALPHA      BETA       GAMMA 
+     5.74600000     5.74600000     5.74600000    90.000000  90.000000  90.000000
+
+ COORDINATES IN THE CRYSTALLOGRAPHIC CELL
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T 299 ES    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+
+ T = ATOM BELONGING TO THE ASYMMETRIC UNIT
+ *******************************************************************************
+ * GEOMETRY EDITING - INPUT COORDINATES ARE GIVEN IN ANGSTROM         
+ *******************************************************************************
+
+ GEOMETRY NOW FULLY CONSISTENT WITH THE GROUP
+ INFORMATION **** NEW DEFAULT **** FINALRUN 4 FOR GEOMETRY OPTIMIZATIONS
+ INFORMATION **** NEW DEFAULT **** OPTGEOM OPTIMIZES BOTH ATOMIC COORDINATES AND CELL PARAMETERS
+ INFORMATION **** NEW DEFAULT **** TOL. ON ATOMIC DISP TO REDEFINE REF. GEOMETRY: 0.8 Angs
+ INFORMATION **** NEW DEFAULT **** N POINTS TO REDEFINE REF. GEOMETRY: N OF OPT DEGS OF FREEDOM
+ INFORMATION **** NEW DEFAULT **** TOL. ON ENERGY TO REDEFINE REF. GEOMETRY: 10**-3*(5*N. ATOMS)
+ INFORMATION **** HESSIDEN **** initial guess for the hessian - identity matrix
+ INFORMATION **** TOLDEE **** CONVERGENCE CRITERIUM FOR ENERGY MODIFIED: 10**-           9
+
+ IMPORTANT INFORMATION:
+ THE COORDINATE SYSTEM ADOPTED IN THE OPTIMIZATION IS NOT IN
+ GENERAL HOMOGENEOUS UNITS. FOR THIS REASON THE GRADIENT AND 
+ HESSIAN MATRIX IN TERMS OF THIS SYSTEM ARE GIVEN WITHOUT
+ UNITS. FOR MORE DETAILS SEE THE MANUAL.
+
+ *******************************************************************************
+ COMBINED CELL/ATOM OPTIMIZATION CONTROL
+
+ INITIAL TRUST RADIUS         0.50000 MAXIMUM TRUST RADIUS               4.00000
+ MAXIMUM GRADIENT COMPONENT   0.00045 MAXIMUM DISPLACEMENT COMPONENT     0.00180
+ R.M.S. OF GRADIENT COMPONENT 0.00030 R.M.S. OF DISPLACEMENT COMPONENTS  0.00120
+ THRESHOLD ON ENERGY CHANGE 0.100E-08 EXTRAPOLATING POLYNOMIAL ORDER           2
+ MAXIMUM ALLOWED NUMBER OF STEPS   -1 SORTING OF ENERGY POINTS:               NO
+ ANALYTICAL  GRADIENT                 HESSIAN UPDATING                      BFGS
+ STEP SIZE NUMERICAL GRADIENT 0.00100
+ INITIAL HESSIAN MATRIX: IDENTITY MATRIX
+ *******************************************************************************
+
+
+ GCALCO - MAX INDICES DIRECT LATTICE VECTOR    14    14    14
+ NO.OF VECTORS CREATED 6999 STARS  105 RMAX    81.25657 BOHR
+
+ GEOMETRY FOR WAVE FUNCTION - DIMENSIONALITY OF THE SYSTEM    3
+ (NON PERIODIC DIRECTION: LATTICE PARAMETER FORMALLY SET TO 500)
+ *******************************************************************************
+ LATTICE PARAMETERS (ANGSTROMS AND DEGREES) - BOHR = 0.5291772083 ANGSTROM
+ PRIMITIVE CELL - CENTRING CODE 5/0 VOLUME=    47.428225 - DENSITY  8.826 g/cm^3
+         A              B              C           ALPHA      BETA       GAMMA 
+     4.06303556     4.06303556     4.06303556    60.000000  60.000000  60.000000
+ *******************************************************************************
+ ATOMS IN THE ASYMMETRIC UNIT    1 - ATOMS IN THE UNIT CELL:    1
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T 299 ES    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+
+ TRANSFORMATION MATRIX PRIMITIVE-CRYSTALLOGRAPHIC CELL
+ -1.0000  1.0000  1.0000  1.0000 -1.0000  1.0000  1.0000  1.0000 -1.0000
+
+ *******************************************************************************
+ CRYSTALLOGRAPHIC CELL (VOLUME=        189.71290094)
+         A              B              C           ALPHA      BETA       GAMMA 
+     5.74600000     5.74600000     5.74600000    90.000000  90.000000  90.000000
+
+ COORDINATES IN THE CRYSTALLOGRAPHIC CELL
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T 299 ES    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+
+ T = ATOM BELONGING TO THE ASYMMETRIC UNIT
+
+ ****   48 SYMMOPS - TRANSLATORS IN FRACTIONAL UNITS
+ **** MATRICES AND TRANSLATORS IN THE CRYSTALLOGRAPHIC REFERENCE FRAME
+   V INV                    ROTATION MATRICES                   TRANSLATORS
+   1   1  1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+   2   3  1.00  1.00  1.00 -0.00 -0.00 -1.00 -1.00  0.00 -0.00  0.00  0.00  0.00
+   3   2 -0.00 -0.00 -1.00  1.00  1.00  1.00  0.00 -1.00  0.00  0.00  0.00  0.00
+   4   4 -0.00  1.00  0.00  1.00 -0.00 -0.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+   5   5 -1.00 -1.00 -1.00  0.00  0.00  1.00 -0.00  1.00  0.00  0.00  0.00  0.00
+   6   6  0.00 -1.00  0.00 -1.00  0.00 -0.00 -0.00 -0.00 -1.00  0.00  0.00  0.00
+   7   7  0.00  0.00  1.00 -1.00 -1.00 -1.00  1.00 -0.00 -0.00  0.00  0.00  0.00
+   8   8 -1.00  0.00 -0.00  0.00 -1.00  0.00  1.00  1.00  1.00  0.00  0.00  0.00
+   9  10 -0.00 -0.00  1.00  1.00  0.00 -0.00  0.00  1.00  0.00  0.00  0.00  0.00
+  10   9 -0.00  1.00 -0.00  0.00 -0.00  1.00  1.00  0.00  0.00  0.00  0.00  0.00
+  11  12 -1.00 -1.00 -1.00  0.00  1.00  0.00  1.00  0.00 -0.00  0.00  0.00  0.00
+  12  11  0.00 -0.00  1.00 -0.00  1.00 -0.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+  13  14  0.00  1.00  0.00 -1.00 -1.00 -1.00 -0.00 -0.00  1.00  0.00  0.00  0.00
+  14  13 -1.00 -1.00 -1.00  1.00  0.00  0.00  0.00 -0.00  1.00  0.00  0.00  0.00
+  15  16  1.00  0.00 -0.00 -0.00 -0.00  1.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+  16  15  1.00  0.00  0.00 -1.00 -1.00 -1.00 -0.00  1.00 -0.00  0.00  0.00  0.00
+  17  17 -1.00 -0.00 -0.00  1.00  1.00  1.00  0.00  0.00 -1.00  0.00  0.00  0.00
+  18  19  0.00 -0.00 -1.00 -1.00  0.00  0.00  1.00  1.00  1.00  0.00  0.00  0.00
+  19  18 -0.00 -1.00 -0.00  1.00  1.00  1.00 -1.00  0.00  0.00  0.00  0.00  0.00
+  20  20  1.00  1.00  1.00 -0.00 -1.00 -0.00  0.00 -0.00 -1.00  0.00  0.00  0.00
+  21  22 -0.00 -1.00  0.00  0.00  0.00 -1.00  1.00  1.00  1.00  0.00  0.00  0.00
+  22  21  1.00  1.00  1.00 -1.00 -0.00 -0.00 -0.00 -1.00  0.00  0.00  0.00  0.00
+  23  23  0.00  0.00 -1.00 -0.00 -1.00  0.00 -1.00 -0.00 -0.00  0.00  0.00  0.00
+  24  24 -1.00  0.00  0.00  0.00 -0.00 -1.00 -0.00 -1.00 -0.00  0.00  0.00  0.00
+  25  25 -1.00  0.00  0.00  0.00 -1.00 -0.00 -0.00 -0.00 -1.00  0.00  0.00  0.00
+  26  27 -1.00 -1.00 -1.00  0.00  0.00  1.00  1.00 -0.00  0.00  0.00  0.00  0.00
+  27  26  0.00  0.00  1.00 -1.00 -1.00 -1.00 -0.00  1.00 -0.00  0.00  0.00  0.00
+  28  28  0.00 -1.00 -0.00 -1.00  0.00  0.00  1.00  1.00  1.00  0.00  0.00  0.00
+  29  29  1.00  1.00  1.00 -0.00 -0.00 -1.00  0.00 -1.00 -0.00  0.00  0.00  0.00
+  30  30 -0.00  1.00 -0.00  1.00 -0.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+  31  31 -0.00 -0.00 -1.00  1.00  1.00  1.00 -1.00  0.00  0.00  0.00  0.00  0.00
+  32  32  1.00 -0.00  0.00 -0.00  1.00 -0.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+  33  34  0.00  0.00 -1.00 -1.00 -0.00  0.00 -0.00 -1.00 -0.00  0.00  0.00  0.00
+  34  33  0.00 -1.00  0.00 -0.00  0.00 -1.00 -1.00 -0.00 -0.00  0.00  0.00  0.00
+  35  36  1.00  1.00  1.00 -0.00 -1.00 -0.00 -1.00 -0.00  0.00  0.00  0.00  0.00
+  36  35 -0.00  0.00 -1.00  0.00 -1.00  0.00  1.00  1.00  1.00  0.00  0.00  0.00
+  37  38 -0.00 -1.00 -0.00  1.00  1.00  1.00  0.00  0.00 -1.00  0.00  0.00  0.00
+  38  37  1.00  1.00  1.00 -1.00 -0.00 -0.00 -0.00  0.00 -1.00  0.00  0.00  0.00
+  39  40 -1.00 -0.00  0.00  0.00  0.00 -1.00  1.00  1.00  1.00  0.00  0.00  0.00
+  40  39 -1.00 -0.00 -0.00  1.00  1.00  1.00  0.00 -1.00  0.00  0.00  0.00  0.00
+  41  41  1.00  0.00  0.00 -1.00 -1.00 -1.00 -0.00 -0.00  1.00  0.00  0.00  0.00
+  42  43 -0.00  0.00  1.00  1.00 -0.00 -0.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+  43  42  0.00  1.00  0.00 -1.00 -1.00 -1.00  1.00 -0.00 -0.00  0.00  0.00  0.00
+  44  44 -1.00 -1.00 -1.00  0.00  1.00  0.00 -0.00  0.00  1.00  0.00  0.00  0.00
+  45  46  0.00  1.00 -0.00 -0.00 -0.00  1.00 -1.00 -1.00 -1.00  0.00  0.00  0.00
+  46  45 -1.00 -1.00 -1.00  1.00  0.00  0.00  0.00  1.00 -0.00  0.00  0.00  0.00
+  47  47 -0.00 -0.00  1.00  0.00  1.00 -0.00  1.00  0.00  0.00  0.00  0.00  0.00
+  48  48  1.00 -0.00 -0.00 -0.00  0.00  1.00  0.00  1.00  0.00  0.00  0.00  0.00
+
+ DIRECT LATTICE VECTORS CARTESIAN COMPONENTS (ANGSTROM)
+          X                    Y                    Z
+   0.000000000000E+00   0.287300000000E+01   0.287300000000E+01
+   0.287300000000E+01   0.000000000000E+00   0.287300000000E+01
+   0.287300000000E+01   0.287300000000E+01   0.000000000000E+00
+
+
+ CARTESIAN COORDINATES - PRIMITIVE CELL
+ *******************************************************************************
+ *      ATOM          X(ANGSTROM)         Y(ANGSTROM)         Z(ANGSTROM)
+ *******************************************************************************
+    1   299 ES    0.000000000000E+00  0.000000000000E+00  0.000000000000E+00
+
+ *******************************************************************************
+ *** PSEUDOPOTENTIAL INFORMATION ***
+ *******************************************************************************
+
+ ATOMIC NUMBER  99, NUCLEAR CHARGE 39.000, GIVEN IN INPUT       PSEUDOPOTENTIAL
+   TYPE       EXPONENT      COEFF.    N      EXPONENT      COEFF.    N
+  P0 TMS    25.2394344 1109.0525337   0
+  P1 TMS     8.5745044  175.3187772   0
+  P2 TMS     9.4546073  124.5868141   0
+  P3 TMS     6.2733905   29.5519271   0
+  P4 TMS    17.3514562  -77.6410748   0
+
+ *******************************************************************************
+ LOCAL ATOMIC FUNCTIONS BASIS SET
+ *******************************************************************************
+   ATOM   X(AU)   Y(AU)   Z(AU)  N. TYPE  EXPONENT  S COEF   P COEF   D/F/G COEF
+ *******************************************************************************
+   1 ES   0.000   0.000   0.000
+                           1-     4 SP 
+                                         4.289E+02 1.135E-02 2.497E-02 0.000E+00
+                                         1.019E+02-8.946E-02 1.111E-01 0.000E+00
+                                         2.730E+01 1.257E+00 1.705E-01 0.000E+00
+                                         1.269E+01-2.663E+00-6.145E-02 0.000E+00
+                                         6.666E+00-8.461E-01-4.135E-01 0.000E+00
+                           5-     8 SP 
+                                         9.804E+00-4.037E-01 8.819E-03 0.000E+00
+                                         5.418E+00 8.578E-01 2.153E-01 0.000E+00
+                                         2.385E+00 4.948E-01 4.115E-01 0.000E+00
+                           9-    12 SP 
+                                         2.498E+00-2.241E-01 9.007E-01 0.000E+00
+                                         8.486E-01 1.116E+00 4.810E-01 0.000E+00
+                          13-    16 SP 
+                                         2.985E-01 1.000E+00 1.000E+00 0.000E+00
+                          17-    21 D  
+                                         1.096E+02 0.000E+00 0.000E+00 5.088E-03
+                                         3.372E+01 0.000E+00 0.000E+00 2.355E-02
+                                         5.145E+00 0.000E+00 0.000E+00 1.294E-01
+                                         4.139E+00 0.000E+00 0.000E+00 3.815E-01
+                                         2.048E+00 0.000E+00 0.000E+00 2.650E-01
+                                         2.023E+00 0.000E+00 0.000E+00 1.630E-01
+                          22-    26 D  
+                                         8.410E-01 0.000E+00 0.000E+00 1.000E+00
+                          27-    33 F  
+                                         7.546E+01 0.000E+00 0.000E+00 4.076E-03
+                                         2.713E+01 0.000E+00 0.000E+00 2.855E-02
+                                         1.122E+01 0.000E+00 0.000E+00 1.031E-01
+                                         4.941E+00 0.000E+00 0.000E+00 2.656E-01
+                          34-    40 F  
+                                         2.412E+00 0.000E+00 0.000E+00 4.083E-01
+                                         1.478E+00 0.000E+00 0.000E+00 2.145E-01
+                                         8.339E-01 0.000E+00 0.000E+00 2.943E-01
+                          41-    47 F  
+                                         3.536E-01 0.000E+00 0.000E+00 1.000E+00
+                          48-    56 G  
+                                         9.000E-01 0.000E+00 0.000E+00 1.000E+00
+                          57-    65 G  
+                                         3.000E-01 0.000E+00 0.000E+00 1.000E+00
+ INFORMATION **** SET_MPP **** PCRYSTAL CALCULATION
+ INFORMATION **** READM2 **** NEW DEFAULT: FOCK/KS MATRIX MIXING SET TO 30 %
+ INFORMATION **** READM2 **** NEW DEFAULT: FULL DIRECT SCF MODE
+ INFORMATION **** READM2 **** NEW DEFAULT: COULOMB BIPOLAR BUFFER SET TO 32 Mb
+ INFORMATION **** READM2 **** NEW DEFAULT: EXCHANGE BIPOLAR BUFFER SET TO 32 Mb
+
+ *******************************************************************************
+ NEW DEFAULT: DFT INTEGRATION GRID INCREASED TO XLGRID
+ NEW DEFAULT: DIIS ACCELERATOR ACTIVE
+ USE KEYWORD NODIIS TO TURN IT OFF
+ *******************************************************************************
+
+ INFORMATION **** SMEAR **** FERMI SMEARING ACTIVE
+ FERMI SMEARING - TEMPERATURE SMEARING OF FERMI SURFACE  0.2000E+00
+ INFORMATION **** TOLDEE **** SCF TOL ON TOTAL ENERGY SET TO           9
+ INFORMATION **** BIPOSIZE **** COULOMB BIPOLAR BUFFER SET TO   256000000
+ INFORMATION **** EXCHSIZE **** EXCHANGE BIPOLAR BUFFER SIZE SET TO   256000000
+ INFORMATION **** MAXCYCLE **** MAX NUMBER OF SCF CYCLES SET TO         150
+ INFORMATION **** TOLINTEG **** COULOMB AND EXCHANGE SERIES TOLERANCES MODIFIED
+ INFORMATION **** DIISALLK **** DIIS FOR SCF ACTIVE
+ INFORMATION **** DIISALLK **** LEVEL SHIFTER DISABLED
+ INFORMATION **** PPAN ****  MULLIKEN POPULATION ANALYSIS AT THE END OF SCF
+ *******************************************************************************
+ N. OF ATOMS PER CELL         1  COULOMB OVERLAP TOL         (T1) 10**   -8
+ NUMBER OF SHELLS            11  COULOMB PENETRATION TOL     (T2) 10**   -8
+ NUMBER OF AO                65  EXCHANGE OVERLAP TOL        (T3) 10**   -8
+ N. OF ELECTRONS PER CELL    39  EXCHANGE PSEUDO OVP (F(G))  (T4) 10**   -8
+ CORE ELECTRONS PER CELL      0  EXCHANGE PSEUDO OVP (P(G))  (T5) 10**  -30
+ N. OF SYMMETRY OPERATORS    48  POLE ORDER IN MONO ZONE                  4
+ *******************************************************************************
+ TYPE OF CALCULATION :  UNRESTRICTED OPEN SHELL
+ KOHN-SHAM HAMILTONIAN
+
+ (EXCHANGE)[CORRELATION] FUNCTIONAL:(PERDEW-BURKE-ERNZERHOF)[PERDEW-BURKE-ERNZERHOF]
+
+
+ HYBRID EXCHANGE - PERCENTAGE OF FOCK EXCHANGE    25.0000
+
+ SPIN POLARIZED DFT SELECTED
+ CORE  PSEUDO POTENTIAL         TOL. ON PSEUDO              (TP) 10**- 6
+
+ CAPPA:IS1 16;IS2 16;IS3 16; K PTS MONK NET 145; SYMMOPS:K SPACE  48;G SPACE  48
+
+ *******************************************************************************
+ MAX NUMBER OF SCF CYCLES     150  CONVERGENCE ON DELTAP        10**-19
+ WEIGHT OF F(I) IN F(I+1)      90% CONVERGENCE ON ENERGY        10**- 9
+ SHRINK. FACT.(MONKH.)   16 16 16  NUMBER OF K POINTS IN THE IBZ    145
+ SHRINKING FACTOR(GILAT NET)   48  NUMBER OF K POINTS(GILAT NET)   2769
+ *******************************************************************************
+ *** K POINTS COORDINATES (OBLIQUE COORDINATES IN UNITS OF IS = 16)
+   1-R(  0  0  0)   2-C(  1  0  0)   3-C(  2  0  0)   4-C(  3  0  0)
+   5-C(  4  0  0)   6-C(  5  0  0)   7-C(  6  0  0)   8-C(  7  0  0)
+   9-R(  8  0  0)  10-C(  1  1  0)  11-C(  2  1  0)  12-C(  3  1  0)
+  13-C(  4  1  0)  14-C(  5  1  0)  15-C(  6  1  0)  16-C(  7  1  0)
+  17-C(  8  1  0)  18-C(  9  1  0)  19-C( 10  1  0)  20-C( 11  1  0)
+  21-C( 12  1  0)  22-C( 13  1  0)  23-C( 14  1  0)  24-C( 15  1  0)
+  25-C(  2  2  0)  26-C(  3  2  0)  27-C(  4  2  0)  28-C(  5  2  0)
+  29-C(  6  2  0)  30-C(  7  2  0)  31-C(  8  2  0)  32-C(  9  2  0)
+  33-C( 10  2  0)  34-C( 11  2  0)  35-C( 12  2  0)  36-C( 13  2  0)
+  37-C( 14  2  0)  38-C(  3  3  0)  39-C(  4  3  0)  40-C(  5  3  0)
+  41-C(  6  3  0)  42-C(  7  3  0)  43-C(  8  3  0)  44-C(  9  3  0)
+  45-C( 10  3  0)  46-C( 11  3  0)  47-C( 12  3  0)  48-C( 13  3  0)
+  49-C(  4  4  0)  50-C(  5  4  0)  51-C(  6  4  0)  52-C(  7  4  0)
+  53-C(  8  4  0)  54-C(  9  4  0)  55-C( 10  4  0)  56-C( 11  4  0)
+  57-C( 12  4  0)  58-C(  5  5  0)  59-C(  6  5  0)  60-C(  7  5  0)
+  61-C(  8  5  0)  62-C(  9  5  0)  63-C( 10  5  0)  64-C( 11  5  0)
+  65-C(  6  6  0)  66-C(  7  6  0)  67-C(  8  6  0)  68-C(  9  6  0)
+  69-C( 10  6  0)  70-C(  7  7  0)  71-C(  8  7  0)  72-C(  9  7  0)
+  73-R(  8  8  0)  74-C(  3  2  1)  75-C(  4  2  1)  76-C(  5  2  1)
+  77-C(  6  2  1)  78-C(  7  2  1)  79-C(  8  2  1)  80-C(  9  2  1)
+  81-C(  4  3  1)  82-C(  5  3  1)  83-C(  6  3  1)  84-C(  7  3  1)
+  85-C(  8  3  1)  86-C(  9  3  1)  87-C( 10  3  1)  88-C( 11  3  1)
+  89-C( 12  3  1)  90-C( 13  3  1)  91-C( 14  3  1)  92-C(  5  4  1)
+  93-C(  6  4  1)  94-C(  7  4  1)  95-C(  8  4  1)  96-C(  9  4  1)
+  97-C( 10  4  1)  98-C( 11  4  1)  99-C( 12  4  1) 100-C( 13  4  1)
+ 101-C(  6  5  1) 102-C(  7  5  1) 103-C(  8  5  1) 104-C(  9  5  1)
+ 105-C( 10  5  1) 106-C( 11  5  1) 107-C( 12  5  1) 108-C(  7  6  1)
+ 109-C(  8  6  1) 110-C(  9  6  1) 111-C( 10  6  1) 112-C( 11  6  1)
+ 113-C(  8  7  1) 114-C(  9  7  1) 115-C( 10  7  1) 116-C(  9  8  1)
+ 117-C(  6  4  2) 118-C(  7  4  2) 119-C(  8  4  2) 120-C(  9  4  2)
+ 121-C( 10  4  2) 122-C(  7  5  2) 123-C(  8  5  2) 124-C(  9  5  2)
+ 125-C( 10  5  2) 126-C( 11  5  2) 127-C( 12  5  2) 128-C( 13  5  2)
+ 129-C(  8  6  2) 130-C(  9  6  2) 131-C( 10  6  2) 132-C( 11  6  2)
+ 133-C( 12  6  2) 134-C(  9  7  2) 135-C( 10  7  2) 136-C( 11  7  2)
+ 137-C( 10  8  2) 138-C(  9  6  3) 139-C( 10  6  3) 140-C( 11  6  3)
+ 141-C( 10  7  3) 142-C( 11  7  3) 143-C( 12  7  3) 144-C( 11  8  3)
+ 145-C( 12  8  4)
+
+ DIRECT LATTICE VECTORS COMPON. (A.U.)     RECIP. LATTICE VECTORS COMPON. (A.U.) 
+        X            Y            Z              X            Y            Z
+    0.0000000    5.4291832    5.4291832     -0.5786492    0.5786492    0.5786492
+    5.4291832    0.0000000    5.4291832      0.5786492   -0.5786492    0.5786492
+    5.4291832    5.4291832    0.0000000      0.5786492    0.5786492   -0.5786492
+
+ DISK SPACE FOR EIGENVECTORS (FTN 10)     1212575 REALS
+
+ SYMMETRY ADAPTION OF THE BLOCH FUNCTIONS ENABLED
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT gordsh1     TELAPSE        0.36 TCPU        0.14
+
+ MATRIX SIZE: P(G)  188943, F(G)   14751, P(G) IRR    9312, F(G) IRR    3525
+ MAX G-VECTOR INDEX FOR 1- AND 2-ELECTRON INTEGRALS 135
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INPUT       TELAPSE        0.36 TCPU        0.14
+
+ NEIGHBORS OF THE NON-EQUIVALENT ATOMS
+
+ N = NUMBER OF NEIGHBORS AT DISTANCE R
+    ATOM  N     R/ANG      R/AU   NEIGHBORS (ATOM LABELS AND CELL INDICES)
+   1 ES  12     4.0630     7.6780    1 ES  -1 0 0    1 ES   1 0 0    1 ES  -1 0 1
+                                     1 ES   1 0-1    1 ES  -1 1 0    1 ES   1-1 0
+                                     1 ES   0-1 0    1 ES   0 1 0    1 ES   0-1 1
+                                     1 ES   0 1-1    1 ES   0 0-1    1 ES   0 0 1
+   1 ES   6     5.7460    10.8584    1 ES  -1-1 1    1 ES   1 1-1    1 ES  -1 1-1
+                                     1 ES   1-1 1    1 ES  -1 1 1    1 ES   1-1-1
+   1 ES  24     7.0374    13.2987    1 ES  -2 0 1    1 ES   2 0-1    1 ES  -2 1 0
+                                     1 ES   2-1 0    1 ES  -2 1 1    1 ES   2-1-1
+                                     1 ES  -1-1 0    1 ES   1 1 0    1 ES  -1-1 2
+                                     1 ES   1 1-2    1 ES  -1 0-1    1 ES   1 0 1
+                                     1 ES  -1 0 2    1 ES   1 0-2    1 ES  -1 2-1
+                                     1 ES   1-2 1    1 ES  -1 2 0    1 ES   1-2 0
+                                     1 ES   0-2 1    1 ES   0 2-1    1 ES   0-1-1
+                                     1 ES   0 1 1    1 ES   0-1 2    1 ES   0 1-2
+   1 ES  12     8.1261    15.3560    1 ES  -2 0 0    1 ES   2 0 0    1 ES  -2 0 2
+                                     1 ES   2 0-2    1 ES  -2 2 0    1 ES   2-2 0
+                                     1 ES   0-2 0    1 ES   0 2 0    1 ES   0-2 2
+                                     1 ES   0 2-2    1 ES   0 0-2    1 ES   0 0 2
+   1 ES  24     9.0852    17.1686    1 ES  -2-1 1    1 ES   2 1-1    1 ES  -2-1 2
+                                     1 ES   2 1-2    1 ES  -2 1-1    1 ES   2-1 1
+                                     1 ES  -2 1 2    1 ES   2-1-2    1 ES  -2 2-1
+                                     1 ES   2-2 1    1 ES  -2 2 1    1 ES   2-2-1
+                                     1 ES  -1-2 1    1 ES   1 2-1    1 ES  -1-2 2
+                                     1 ES   1 2-2    1 ES  -1 1-2    1 ES   1-1 2
+                                     1 ES  -1 1 2    1 ES   1-1-2    1 ES  -1 2-2
+                                     1 ES   1-2 2    1 ES  -1 2 1    1 ES   1-2-1
+   1 ES   8     9.9524    18.8072    1 ES  -3 1 1    1 ES   3-1-1    1 ES  -1-1-1
+                                     1 ES   1 1 1    1 ES  -1-1 3    1 ES   1 1-3
+                                     1 ES  -1 3-1    1 ES   1-3 1
+
+
+ SYMMETRY ALLOWED ELASTIC DISTORTION 1
+  0.5773503  0.0000000  0.0000000
+  0.0000000  0.5773503  0.0000000
+  0.0000000  0.0000000  0.5773503
+
+ THERE ARE NO SYMMETRY ALLOWED DIRECTIONS
+ WARNING **** INT_SCREEN **** CELL PARAMETERS OPTIMIZATION ONLY
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SYMM        TELAPSE        0.38 TCPU        0.15
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INT_SCREEN  TELAPSE        0.38 TCPU        0.16
+
+ *******************************************************************************
+ *                             OPTIMIZATION STARTS                             *
+ *******************************************************************************
+ RECLASIFICATION OF INDICES FOR INTEGRAL CALC ACCORDING TO DIFFERENT CRITERIA:
+           FIXDELTE                  FIXDELTX              FIXDELTN
+          0.10000000E-01           0.80000000                 10
+ DEFAULT MAX NUM OF POINTS  100
+ *******************************************************************************
+
+ *******************************************************************************
+ CELL OPTIMIZATION - POINT    1
+
+ DFT PARAMETERS
+
+     ATOM       ELECTRONS   NET CHARGE   R(ANGSTROM)
+   1 299  QC     39.0000      0.0000     0.00000529
+
+ SIZE OF GRID=          0
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MAKE_GRID2  TELAPSE        0.41 TCPU        0.18
+ BECKE WEIGHT FUNCTION
+ RADSAFE =     2.00
+ TOLERANCES - DENSITY:10**- 8; POTENTIAL:10**- 9; GRID WGT:10**-16
+
+ RADIAL INTEGRATION  - INTERVALS (POINTS,UPPER LIMIT):            1( 75,  4.0*R)
+
+ ANGULAR INTEGRATION - INTERVALS (ACCURACY LEVEL [N. POINTS] UPPER LIMIT):
+  1(  4[  86]   0.2)  2(  8[ 194]   0.5)  3( 12[ 350]   0.9)  4( 16[ 974]   3.5)
+  5( 12[ 350]9999.0)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INT_CALC    TELAPSE        0.45 TCPU        0.21
+
+ *******************************************************************************
+ CRYSTAL by AiiDA                                                                
+ CRYSTAL - SCF - TYPE OF CALCULATION :  UNRESTRICTED OPEN SHELL
+ *******************************************************************************
+
+ CAPPA:IS1 16;IS2 16;IS3 16; K PTS MONK NET 145; SYMMOPS:K SPACE  48;G SPACE  48
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SDIK        TELAPSE        0.47 TCPU        0.24
+
+ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+         ATOMIC WAVEFUNCTION(S)
+
+ WARNING **** ATOSCF **** CONVERGENCE NOT REACHED IN ATOMIC SCF
+
+ NUCLEAR CHARGE 39.0  SYMMETRY SPECIES            S    P    D    F
+ N. ELECTRONS   39.0  NUMBER OF PRIMITIVE GTOS   11   11    7    8
+                      NUMBER OF CONTRACTED GTOS   4    4    2    3
+                      NUMBER OF CLOSED SHELLS     3    2    1    0
+                      OPEN SHELL OCCUPATION       0    0    0   11
+
+  ZNUC  SCFIT    TOTAL HF ENERGY   KINETIC ENERGY   VIRIAL THEOREM ACCURACY
+  39.0   200    -7.776564826E+02  4.262753163E+02 -2.824305684E+00  3.4E-01
+
+ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+ CHARGE NORMALIZATION FACTOR   1.00000000
+ TOTAL ATOMIC CHARGES:
+  39.0000000
+ SUMMED SPIN DENSITY           0.00000000
+ TOTAL ATOMIC SPINS  :
+   0.0000000
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE        0.63 TCPU        0.39
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE        4.83 TCPU        4.59
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE        5.21 TCPU        4.97
+ NUMERICALLY INTEGRATED DENSITY      0.0000000000      0.0000000000
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007F8B0E05B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007F8B0E04624A  Unknown               Unknown  Unknown
+libc.so.6          00007F8B0E046305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007F548CA5B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007F548CA4624A  Unknown               Unknown  Unknown
+libc.so.6          00007F548CA46305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007FAEB925B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007FAEB924624A  Unknown               Unknown  Unknown
+libc.so.6          00007FAEB9246305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007FB0EFC5B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007FB0EFC4624A  Unknown               Unknown  Unknown
+libc.so.6          00007FB0EFC46305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007FF0E445B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007FF0E444624A  Unknown               Unknown  Unknown
+libc.so.6          00007FF0E4446305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007F5FCA85B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007F5FCA84624A  Unknown               Unknown  Unknown
+libc.so.6          00007F5FCA846305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007EFDCF05B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007EFDCF04624A  Unknown               Unknown  Unknown
+libc.so.6          00007EFDCF046305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+forrtl: severe (174): SIGSEGV, segmentation fault occurred
+Image              PC                Routine            Line        Source             
+Pcrystal           000000000735858A  for__signal_handl     Unknown  Unknown
+libc.so.6          00007FE4D803B050  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7F11F  Unknown               Unknown  Unknown
+Pcrystal           0000000001C7A63E  Unknown               Unknown  Unknown
+Pcrystal           00000000006E9FB0  Unknown               Unknown  Unknown
+Pcrystal           00000000004999CB  Unknown               Unknown  Unknown
+Pcrystal           00000000004971B4  Unknown               Unknown  Unknown
+Pcrystal           0000000000997E0B  Unknown               Unknown  Unknown
+Pcrystal           0000000000611BF4  Unknown               Unknown  Unknown
+Pcrystal           000000000060E96F  Unknown               Unknown  Unknown
+Pcrystal           000000000040DBB0  Unknown               Unknown  Unknown
+Pcrystal           000000000040DA62  Unknown               Unknown  Unknown
+libc.so.6          00007FE4D802624A  Unknown               Unknown  Unknown
+libc.so.6          00007FE4D8026305  __libc_start_main     Unknown  Unknown
+Pcrystal           000000000040D96A  Unknown               Unknown  Unknown
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[59346,1],0]
+  Exit code:    174
+--------------------------------------------------------------------------

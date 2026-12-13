@@ -57,6 +57,26 @@ def round_floats(obj, ndigits: int = 2):
     return obj
 
 
+_HARTREE_TO_EV = 27.2114
+
+_FERMI_LINE = re.compile(r"FERMI ENERGY:\s*([-+0-9.Ee]+)\s*Ha")
+
+
+def _fermi_energy_from_text(path: Path) -> float | None:
+    """Fermi energy in eV from the last ``FERMI ENERGY: ... Ha`` line, if any."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    matches = _FERMI_LINE.findall(text)
+    if not matches:
+        return None
+    try:
+        return round(float(matches[-1]) * _HARTREE_TO_EV, 6)
+    except ValueError:
+        return None
+
+
 def _structure_displacement(structures: list) -> dict:
     if not structures or len(structures) < 2:
         return {"sum_sq_disp": float("nan"), "rmsd_disp": float("nan")}
@@ -146,6 +166,8 @@ def _parse_properties_only(path: Path) -> dict:
         "seebeck_coefficient_uvk": float("nan"),
         "mu_ev": float("nan"),
         "temperature_k": float("nan"),
+        "total_energy": float("nan"),
+        "fermi_energy": float("nan"),
     }
 
     with open(path, "r") as f:
@@ -273,6 +295,40 @@ def _parse_properties_only(path: Path) -> dict:
     return results
 
 
+def _crystal_unreadable(path: Path, error: Exception) -> dict:
+    """Placeholder summary for an OUTPUT pycrystal cannot read."""
+    print(f"CRYSTAL OUTPUT file: {path} is not readable!")
+    results = {
+        "bandgap": float("nan"),
+        "duration": float("nan"),
+        "sum_sq_disp": float("nan"),
+        "rmsd_disp": float("nan"),
+        "chemical_formula": "",
+        "techs_1_FMIXING": "",
+        "techs_2": "",
+        "t1": "",
+        "t5": "",
+        "k": float("nan"),
+        "H": "",
+        "smear": float("nan"),
+        "spin": float("nan"),
+        "optgeom": False,
+        "num_opt_cycles": 0,
+        "seebeck_coefficient_uvk": float("nan"),
+        "mu_ev": float("nan"),
+        "temperature_k": float("nan"),
+        "total_energy": float("nan"),
+        "fermi_energy": float("nan"),
+        "scf_converged": None,
+        "scf_iterations_total": None,
+        "scf_iterations_last": None,
+        "ionic_steps": None,
+        "exit_status": 1,
+        "exit_message": f"CRYSTAL output could not be parsed: {error}",
+    }
+    return round_floats(results, 2)
+
+
 def parse_crystal_output(path: Path) -> dict:
     try:
         co = CRYSTOUT(str(path))
@@ -281,30 +337,11 @@ def parse_crystal_output(path: Path) -> dict:
         if "PROPERTIES output with insufficient information" in str(e):
             print(f"CRYSTAL OUTPUT file: {path} is PROPERTIES-only, parsing manually")
             return round_floats(_parse_properties_only(path), 2)
-        print(f"CRYSTAL OUTPUT file: {path} is not readable!")
-        return round_floats(
-            {
-                "bandgap": float("nan"),
-                "duration": float("nan"),
-                "sum_sq_disp": float("nan"),
-                "rmsd_disp": float("nan"),
-                "chemical_formula": "",
-                "techs_1_FMIXING": "",
-                "techs_2": "",
-                "t1": "",
-                "t5": "",
-                "k": float("nan"),
-                "H": "",
-                "smear": float("nan"),
-                "spin": float("nan"),
-                "optgeom": False,
-                "num_opt_cycles": 0,
-                "seebeck_coefficient_uvk": float("nan"),
-                "mu_ev": float("nan"),
-                "temperature_k": float("nan"),
-            },
-            2,
-        )
+        return _crystal_unreadable(path, e)
+    except Exception as e:
+        # pycrystal raises bare ValueError/KeyError/IndexError on damaged
+        # outputs; one broken file must not fail the whole report
+        return _crystal_unreadable(path, e)
 
     results: dict = {}
 
@@ -356,6 +393,37 @@ def parse_crystal_output(path: Path) -> dict:
         results["duration"] = float(content.get("duration", float("nan")))
     except Exception:
         results["duration"] = float("nan")
+
+    # physics results (pycrystal reports energy already converted to eV;
+    # scf_conv/ion_conv/ncycles follow the ABACUS report semantics)
+    ncycles = content.get("ncycles") or []
+    optgeom = bool(content.get("optgeom"))
+    try:
+        energy = float(content.get("energy")) if content.get("energy") is not None else None
+    except (TypeError, ValueError):
+        energy = None
+    scf_converged = content.get("scf_conv")
+    ion_converged = content.get("ion_conv")
+
+    results["total_energy"] = energy
+    results["fermi_energy"] = _fermi_energy_from_text(path)
+    results["scf_converged"] = scf_converged
+    results["scf_iterations_total"] = int(sum(ncycles)) if ncycles else None
+    results["scf_iterations_last"] = int(ncycles[-1]) if ncycles else None
+    results["ionic_steps"] = len(ncycles) if optgeom else None
+    completed = (
+        energy is not None
+        and scf_converged is True
+        and (not optgeom or ion_converged is True)
+    )
+    results["exit_status"] = 0 if completed else 1
+    if not completed:
+        if energy is None:
+            results["exit_message"] = "Calculation did not finish: no final energy"
+        elif scf_converged is not True:
+            results["exit_message"] = "Electronic SCF convergence was not reached"
+        else:
+            results["exit_message"] = "Geometry relaxation did not converge"
 
     # seebeck
     seebeck_file = path.parent / "SEEBECK.DAT"

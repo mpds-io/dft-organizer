@@ -20,7 +20,7 @@ from dft_organizer.reporting import generate_reports_only
 @click.option(
     "--skip-errors/--no-skip-errors",
     default=False,
-    help="Skip entries with errors in the report",
+    help="Skip calculations with parsing errors or a non-zero exit status",
 )
 @click.option(
     "--output-dir",

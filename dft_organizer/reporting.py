@@ -359,7 +359,8 @@ def scan_calculations(
     - aiida: Whether to enrich with AiiDA data (pk, space_group, cost_eur, displacement).
             UUID is always extracted from path regardless of this flag.
     - verbose: Whether to print summaries to stdout.
-    - skip_errors: Whether to skip entries with parsing errors in the summary.
+    - skip_errors: Whether to skip entries with parsing errors or a non-zero
+            exit_status in the summary.
     - calculation_type: Filter by calculation type: "all", "optimise", "scf", "properties".
     - engine_type: Filter by engine: None (all), "crystal", "fleur", or "abacus".
 
@@ -448,7 +449,10 @@ def scan_calculations(
             register_calculation(calculations, summary, current_dir)
             if calculation_type != "all" and calc_type != calculation_type:
                 continue
-            if skip_errors and math.isnan(summary.get('duration', float('nan'))):
+            if skip_errors and (
+                math.isnan(summary.get('duration', float('nan')))
+                or (summary.get('exit_status') is not None and summary['exit_status'] != 0)
+            ):
                 continue
             summary_store.append(summary)
             _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="crystal")
@@ -475,7 +479,10 @@ def scan_calculations(
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
-            if skip_errors and math.isnan(summary.get('duration', float('nan'))):
+            if skip_errors and (
+                math.isnan(summary.get('duration', float('nan')))
+                or (summary.get('exit_status') is not None and summary['exit_status'] != 0)
+            ):
                 continue
             summary_store.append(summary)
             _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="fleur")
@@ -678,6 +685,18 @@ def save_reports(
         report = save_dir / f"report_phonopy_{time_now}.txt"
         report.write_text("\n".join(phonopy_errors) + "\n", encoding="utf-8")
         print(f"Phonopy q-point report saved to: {report}")
+
+    # Failed calculations (exit_status != 0) carry an exit_message; fold them
+    # into the engine error reports alongside the parse failures.
+    for row in summary_store:
+        message = row.get("exit_message")
+        if not message:
+            continue
+        engine = row.get("engine")
+        if engine == "crystal":
+            error_dict_crystal.setdefault(message, []).append(row.get("output_path"))
+        elif engine == "fleur":
+            error_dict_fleur.setdefault(message, []).append(row.get("output_path"))
 
     if error_dict_fleur:
         print_report_fleur(error_dict_fleur)
