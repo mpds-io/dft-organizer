@@ -16,7 +16,7 @@ dependencies = [
     "spglib>=2.5",
     "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",
-    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@3282cc0e0d39c1ca47296a02e75e707eae2b7236",
+    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@0.3.2",
 ]
 # aiida-abacus 0.3.2 (the ABACUS file parsers) requires Python 3.10
 requires-python = ">=3.10"
