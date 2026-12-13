@@ -943,7 +943,7 @@ def enrich_abacus_summary(summary: dict, calc) -> None:
 
     log = _retrieved_abacus_log(calc)
     results = parse_abacus_log(log[0], log[1]) if log else {}
-    for key in ("scf_steps", "scf_converged", "relaxation_converged", "bandgap", "bandgap_up", "bandgap_dw"):
+    for key in ("scf_iterations_total", "ionic_steps", "scf_iterations_last", "scf_converged", "relaxation_converged", "bandgap", "bandgap_up", "bandgap_dw"):
         summary[key] = results.get(key)
     if "calc_type" in results:
         summary["calc_type"] = results["calc_type"]

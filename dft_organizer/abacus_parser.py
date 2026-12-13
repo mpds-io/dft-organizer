@@ -73,7 +73,9 @@ def parse_abacus_log(text: str, mode: str) -> dict:
     relaxation_converged = results.get("relaxation_converged")
     result = {
         "calc_type": "scf" if mode == "scf" else "optimise",
-        "scf_steps": results.get("scf_steps"),
+        "scf_iterations_total": results.get("scf_iterations_total"),
+        "ionic_steps": results.get("ionic_steps"),
+        "scf_iterations_last": results.get("scf_iterations_last"),
         "scf_converged": scf_converged,
         "relaxation_converged": relaxation_converged if mode != "scf" else None,
         "exit_status": 0

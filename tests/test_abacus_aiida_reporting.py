@@ -62,7 +62,9 @@ def test_abacus_summary_prefers_output_nodes_and_reads_the_log(log_name):
     assert summary["final_stress"] is None
     assert summary["calc_type"] == "scf"
     assert summary["bandgap"] == pytest.approx(0.6368515574)
-    assert summary["scf_steps"] == 6
+    assert summary["scf_iterations_total"] == 6
+    assert summary["ionic_steps"] == 1
+    assert summary["scf_iterations_last"] == 6
     assert summary["scf_converged"] is True
     assert summary["relaxation_converged"] is None
     assert summary["chemical_formula"] == "Si"
@@ -85,4 +87,5 @@ def test_abacus_summary_without_retrieved_log_keeps_the_node_values():
     assert summary["total_energy"] == -2.0
     assert summary["chemical_formula"] == "Si"
     assert summary["fermi_energy"] is None
-    assert summary["scf_steps"] is None
+    assert summary["scf_iterations_total"] is None
+    assert summary["ionic_steps"] is None

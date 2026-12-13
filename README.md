@@ -282,7 +282,9 @@ Output files:
 - `phonon_n_imag`       Number of imaginary (unstable) phonon modes (THz < -1e-3).
 - `phonon_modes_count`  Number of modes at the first q-point.
 - `fermi_energy`        Fermi energy in eV. For FLEUR (AiiDA-DB mode), converted from Hartree (`*27.2114`); for ABACUS, from the log.
-- `scf_steps`           Number of SCF iterations, summed over the ionic steps (ABACUS).
+- `scf_iterations_total`  Number of SCF iterations summed over all ionic steps (ABACUS).
+- `ionic_steps`         Number of ionic steps of the calculation (ABACUS).
+- `scf_iterations_last`  SCF iterations of the last ionic step, for diagnostics (ABACUS).
 - `scf_converged`       Whether the electronic SCF loop of the last step converged (ABACUS).
 - `relaxation_converged`  Whether the geometry relaxation converged (ABACUS).
 - `bandgap_up`, `bandgap_dw`  Band gaps in eV for the two spin channels of a spin-polarized ABACUS run.

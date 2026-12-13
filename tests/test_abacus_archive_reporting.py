@@ -50,7 +50,9 @@ def test_abacus_report_reads_real_logs_in_both_layouts(tmp_path):
     assert scf["total_energy"] == pytest.approx(-229.6543583197)
     assert scf["fermi_energy"] == pytest.approx(6.6855485577)
     assert scf["bandgap"] == pytest.approx(0.6368515574)
-    assert scf["scf_steps"] == 6
+    assert scf["scf_iterations_total"] == 6
+    assert scf["ionic_steps"] == 1
+    assert scf["scf_iterations_last"] == 6
     assert scf["scf_converged"] is True
     assert scf["duration"] == pytest.approx(3 / 3600)
     assert scf["force_unit"] == "eV/Angstrom"
@@ -61,7 +63,9 @@ def test_abacus_report_reads_real_logs_in_both_layouts(tmp_path):
     assert relax["calc_type"] == "optimise"
     assert relax["chemical_formula"] == "Si"
     assert relax["fermi_energy"] == pytest.approx(6.34394922818)
-    assert relax["scf_steps"] == 11
+    assert relax["scf_iterations_total"] == 11
+    assert relax["ionic_steps"] == 3
+    assert relax["scf_iterations_last"] == 3
     assert relax["relaxation_converged"] is True
     assert relax["stress_unit"] == "KBAR"
     assert len(relax["final_forces"]) == 2
