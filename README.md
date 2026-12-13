@@ -86,7 +86,7 @@ ABACUS calculations are read from their files, so no AiiDA profile is needed. Ex
 
 - Calculations are recognized by the ABACUS version banner in `running_scf.log`, `running_relax.log` and `running_cell-relax.log`. The log may lie next to the other files of the calculation or in the `OUT.<suffix>` directory. Other calculation types, such as `md` and `nscf`, are not read.
 - For an SCF run the structure is taken from the input file named by `stru_file` in `INPUT` (`STRU` by default). For a relaxation it is taken from `STRU_FINAL` or `STRU_ION_D`, the names written by ABACUS 3.11 and 3.10.
-- A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`.
+- A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`. Note that the retrieved files of an SCF run do not always contain the input structure file: aiida-abacus does not retrieve `STRU` for ABACUS 3.11, so such rows have no formula in the file-based report until the database provides the input structure.
 - The JSON also keeps the cell, atomic positions, forces, stress and the calculations that failed.
 
 The ABACUS logs and structure files are parsed by the `aiida-abacus` package. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
