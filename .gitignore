@@ -48,6 +48,8 @@ INPUT
 OUTPUT
 out.xml
 *.out
+# A real out.xml kept as a test fixture
+!tests/fixtures/fleur/out.xml
 
 # Archives
 *.tar
