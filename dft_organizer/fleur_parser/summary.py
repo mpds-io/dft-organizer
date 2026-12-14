@@ -82,6 +82,30 @@ def _out_error_fatal(filename: Path) -> str | None:
     return None
 
 
+_ITERATION_TAG = re.compile(r"<iteration\b[^>]*>")
+
+
+def _iteration_counts(filename: Path) -> tuple[int | None, int | None]:
+    """(steps of the current run, cumulative) from the last full ``<iteration>``
+    tag: ``numberForCurrentRun`` counts the steps of the run the iteration
+    belongs to, ``overallNumber`` continues across restart runs. The last
+    complete tag is used, so a truncated XML keeps its counters."""
+    try:
+        text = filename.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None, None
+    tags = _ITERATION_TAG.findall(text)
+    if not tags:
+        return None, None
+    tag = tags[-1]
+    run = re.search(r'numberForCurrentRun="\s*(\d+)"', tag)
+    overall = re.search(r'overallNumber="\s*(\d+)"', tag)
+    return (
+        int(run.group(1)) if run else None,
+        int(overall.group(1)) if overall else None,
+    )
+
+
 def _inp_min_distance(filename: Path) -> float | None:
     """Density convergence threshold of this run from the neighboring ``inp.xml``."""
     try:
@@ -164,15 +188,9 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         )
     except (TypeError, ValueError):
         results["fermi_energy"] = None
-    for key, source in (
-        ("scf_iterations_total", "number_of_iterations_total"),
-        ("scf_iterations_last", "number_of_iterations"),
-    ):
-        value = parsed_data.get(source)
-        try:
-            results[key] = int(value) if value is not None else None
-        except (TypeError, ValueError):
-            results[key] = None
+    run_steps, cumulative_steps = _iteration_counts(filename)
+    results["scf_iterations_total"] = cumulative_steps
+    results["scf_iterations_last"] = run_steps
     denconv = parsed_data.get("density_convergence")
     try:
         results["scf_residual"] = float(denconv) if denconv is not None else None
@@ -238,7 +256,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         try:
             import spglib
             dataset = spglib.get_symmetry_dataset((
-                ase_obj.get_cell(), ase_obj.get_positions(), ase_obj.get_atomic_numbers(),
+                ase_obj.get_cell(), ase_obj.get_scaled_positions(), ase_obj.get_atomic_numbers(),
             ))
             if dataset is not None:
                 results["space_group"] = dataset.number

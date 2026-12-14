@@ -597,7 +597,7 @@ def parse_crystal_output(path: Path) -> dict:
             try:
                 import spglib
                 dataset = spglib.get_symmetry_dataset((
-                    ase_obj.get_cell(), ase_obj.get_positions(), ase_obj.get_atomic_numbers(),
+                    ase_obj.get_cell(), ase_obj.get_scaled_positions(), ase_obj.get_atomic_numbers(),
                 ))
                 if dataset is not None:
                     results["space_group"] = dataset.number

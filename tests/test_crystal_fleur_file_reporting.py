@@ -6,8 +6,9 @@ import pytest
 from click.testing import CliRunner
 
 from dft_organizer.cli.report_cli import cli
+from dft_organizer.crystal_parser.properties.phonon import parse_phonon_from_output
 from dft_organizer.crystal_parser.summary import parse_crystal_output
-from dft_organizer.fleur_parser.summary import parse_fleur_output
+from dft_organizer.fleur_parser.summary import _iteration_counts, parse_fleur_output
 
 DATA = Path(__file__).parent / "fixtures"
 CRYSTAL = DATA / "crystal"
@@ -104,9 +105,66 @@ def test_parse_fleur_out_xml_physics_fields():
     # No inp.xml next to the fixture: no threshold, convergence undetermined
     assert row["scf_converged"] is None
     assert row["scf_iterations_total"] == 450
-    assert row["scf_iterations_last"] == 1
+    assert row["scf_iterations_last"] == 450
+    assert row["space_group"] == 224
     assert row["exit_status"] == 0
     assert "exit_message" not in row
+
+
+def test_fleur_iteration_counters(tmp_path):
+    # numberForCurrentRun of the last full iteration counts the steps of its
+    # run, overallNumber continues across restart runs, and a truncated XML
+    # keeps the last complete tag
+    assert _iteration_counts(FLEUR / "out.xml") == (450, 450)
+
+    text = (FLEUR / "out.xml").read_text()
+    restarted = tmp_path / "restart.xml"
+    restarted.write_text(
+        text.replace(
+            '<iteration numberForCurrentRun="  450" overallNumber="  450">',
+            '<iteration numberForCurrentRun="   50" overallNumber="  500">',
+        )
+    )
+    assert _iteration_counts(restarted) == (50, 500)
+
+    truncated = tmp_path / "truncated.xml"
+    truncated.write_text(text[: text.index("</scfLoop>")])
+    assert _iteration_counts(truncated) == (450, 450)
+
+
+def test_phonon_blocks_expand_degenerate_modes():
+    text = """
+  DISPERSION K POINT NUMBER     1 COORD:  G(  0  0  0 )    WEIGHT:    1.
+
+    MODES         EIGV          FREQUENCIES     IRREP  IR   INTENS    RAMAN
+             (HARTREE**2)   (CM**-1)     (THZ)             (KM/MOL)
+    1-   1   -0.3484E-22      0.0000    0.0000  (Au )   A (     0.00)   I
+    2-   3   -0.2974E-22     -5.0000   -0.1500  (E1u)   A (     0.00)   I
+    4-   5    0.6082E-06    171.1565    5.1311  (E2g)   I (     0.00)   A
+    6-   6    0.2523E-05    348.6116   10.4511  (Bg )   I (     0.00)   I
+
+  DISPERSION K POINT NUMBER     2 COORD:  R(  0  1  0 )    WEIGHT:    1.
+
+    MODES         EIGV          FREQUENCIES     IRREP
+             (HARTREE**2)   (CM**-1)     (THZ)
+    1-   6    0.6082E-06    171.1565    5.1311  (  1)
+"""
+    parsed = parse_phonon_from_output(text)
+
+    assert parsed["phonon_modes_count"] == 6
+    # 6 + 6 branches, the degenerate ranges expanded
+    assert len(parsed["details"]) == 12
+    assert parsed["phonon_n_imag"] == 2
+    gamma = [d for d in parsed["details"] if d["q_point"] == [0.0, 0.0, 0.0]]
+    assert [d["branch_index"] for d in gamma] == [1, 2, 3, 4, 5, 6]
+    assert gamma[2]["frequency_thz"] == pytest.approx(-0.15)
+    point_two = [d for d in parsed["details"] if d["q_point"] == [0.0, 1.0, 0.0]]
+    assert len(point_two) == 6
+    # statistics run over the expanded list of 12 values
+    expanded = [0.0, -0.15, -0.15, 5.1311, 5.1311, 10.4511] + [5.1311] * 6
+    assert parsed["phonon_freq_min"] == pytest.approx(-0.15)
+    assert parsed["phonon_freq_max"] == pytest.approx(10.4511)
+    assert parsed["phonon_freq_mean"] == pytest.approx(sum(expanded) / 12)
 
 
 def test_parse_fleur_truncated_after_scf_keeps_energy_and_marks_failure(tmp_path):

@@ -391,6 +391,10 @@ def _extract_mpds_id_from_provenance(calc) -> str | None:
 
 
 _null_summary_keys = [
+    "scf_iterations_total",
+    "scf_iterations_last",
+    "scf_converged",
+    "scf_residual",
     "a",
     "b",
     "c",
@@ -1113,6 +1117,14 @@ def _enrich_fleur_extras(
             if "number_of_iterations_total" in op:
                 try:
                     summary["n_iterations"] = int(op["number_of_iterations_total"])
+                    # Cumulative counter of the file-based report; may include
+                    # the previous runs of a restart chain
+                    summary["scf_iterations_total"] = int(op["number_of_iterations_total"])
+                except (TypeError, ValueError):
+                    pass
+            if "number_of_iterations" in op:
+                try:
+                    summary["scf_iterations_last"] = int(op["number_of_iterations"])
                 except (TypeError, ValueError):
                     pass
         except Exception:
@@ -1178,6 +1190,10 @@ _SUMMARY_CSV_COLUMNS = [
     "fermi_energy",
     "magnetic_moment",
     "n_iterations",
+    "scf_iterations_total",
+    "scf_iterations_last",
+    "scf_converged",
+    "scf_residual",
     "seebeck_coefficient_uvk",
     "mu_ev",
     "temperature_k",
