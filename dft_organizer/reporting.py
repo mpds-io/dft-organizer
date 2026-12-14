@@ -21,6 +21,7 @@ from dft_organizer.pricing import get_cloud_rate, get_cost
 from dft_organizer.crystal_parser import (
     parse_crystal_output,
     is_properties_output,
+    refine_crystal_properties_type,
     make_report as make_report_crystal,
     print_report as print_report_crystal,
     save_report as save_report_crystal,
@@ -306,43 +307,6 @@ def _enrich_summary_with_phonons(
         phonon_store.append(record)
 
 
-def _refine_crystal_properties_type(calc_dir: Path, output_path: Path) -> str:
-    """Refine a CRYSTAL ``properties`` calc_type into a specific subtype.
-
-    Detection order (first match wins):
-    1. ``SEEBECK.DAT`` / ``SIGMA.DAT`` / ``KAPPA.DAT`` / ``TDF.DAT`` present -> ``transport``
-    2. ``PHONON.DAT`` / ``FREQ.DAT`` present, or ``FREQCALC`` / ``FREQUENCY CALCULATION``
-       in the OUTPUT text -> ``phonon``
-    3. ``ELASTIC.DAT`` present, or ``ELASTIC`` in the OUTPUT text -> ``elastic``
-    4. ``BAND.DAT`` / ``DOSS.DAT`` present -> ``electron``
-    5. otherwise ``properties`` (unchanged)
-    """
-    try:
-        names = set(p.name.upper() for p in calc_dir.iterdir() if p.is_file())
-    except Exception:
-        names = set()
-
-    transport_files = {"SEEBECK.DAT", "SIGMA.DAT", "KAPPA.DAT", "TDF.DAT", "SIGMAS.DAT"}
-    if names & transport_files:
-        return "transport"
-    if {"PHONON.DAT", "FREQ.DAT"} & names:
-        return "phonon"
-    if "ELASTIC.DAT" in names:
-        return "elastic"
-    if {"BAND.DAT", "DOSS.DAT"} & names:
-        return "electron"
-
-    try:
-        text = output_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        return "properties"
-    if "FREQCALC" in text or "FREQUENCY CALCULATION" in text:
-        return "phonon"
-    if "ELASTIC" in text:
-        return "elastic"
-    return "properties"
-
-
 def scan_calculations(
     root_dir: Path,
     aiida: bool = False,
@@ -401,8 +365,6 @@ def scan_calculations(
             register_calculation(calculations, summary, calc_dir)
             if calculation_type not in ("all", summary["calc_type"]):
                 continue
-            if skip_errors and summary["exit_status"] != 0:
-                continue
             summary_store.append(summary)
             if verbose:
                 print(f"ABACUS OUTPUT FOUND IN {abacus_log}")
@@ -434,9 +396,15 @@ def scan_calculations(
                 calc_type = "optimise"
 
             if calc_type == "properties":
-                calc_type = _refine_crystal_properties_type(current_dir, output_path)
+                calc_type = refine_crystal_properties_type(current_dir, output_path)
             elif calc_type == "scf":
-                refined = _refine_crystal_properties_type(current_dir, output_path)
+                # Side DAT files belong to the separate OUTPUT_prop stage of
+                # the directory when it exists
+                refined = refine_crystal_properties_type(
+                    current_dir,
+                    output_path,
+                    allow_side_files=not (current_dir / "OUTPUT_prop").is_file(),
+                )
                 if refined != "properties":
                     calc_type = refined
 
@@ -448,11 +416,6 @@ def scan_calculations(
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
             if calculation_type != "all" and calc_type != calculation_type:
-                continue
-            if skip_errors and (
-                math.isnan(summary.get('duration', float('nan')))
-                or (summary.get('exit_status') is not None and summary['exit_status'] != 0)
-            ):
                 continue
             summary_store.append(summary)
             _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="crystal")
@@ -479,10 +442,7 @@ def scan_calculations(
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
-            if skip_errors and (
-                math.isnan(summary.get('duration', float('nan')))
-                or (summary.get('exit_status') is not None and summary['exit_status'] != 0)
-            ):
+            if calculation_type != "all" and calc_type != calculation_type:
                 continue
             summary_store.append(summary)
             _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="fleur")
@@ -504,8 +464,7 @@ def scan_calculations(
             row = qpoints_summary(path, calculations.get(path.parent.parent, []))
             if "details" in row:
                 append_details(row, phonon_store)
-            if not skip_errors or row["exit_status"] == 0:
-                summary_store.append(row)
+            summary_store.append(row)
 
     if aiida and summary_store:
         aiida_rows = [row for row in summary_store if row["engine"] != "abacus"]
@@ -567,6 +526,20 @@ def _passes_strict_filter(summary: dict) -> bool:
     return True
 
 
+def _skip_error_row(row: dict) -> bool:
+    """A row --skip-errors drops from the CSV table: a failed calculation or
+    a CRYSTAL/FLEUR row without a usable duration. The row still reaches the
+    JSON and the error reports, so the reason stays visible."""
+    exit_status = row.get("exit_status")
+    if exit_status is not None and exit_status != 0:
+        return True
+    if row.get("engine") in ("crystal", "fleur"):
+        duration = row.get("duration")
+        if isinstance(duration, float) and math.isnan(duration):
+            return True
+    return False
+
+
 def save_reports(
     root_path: Path,
     summary_store: list[dict],
@@ -575,6 +548,7 @@ def save_reports(
     phonon_store: list[dict] | None = None,
     output_dir: Path | None = None,
     strict_filter: bool = True,
+    skip_errors: bool = False,
 ) -> None:
     time_now = datetime.now().strftime("%Y_%m_%d_%H_%M_%S")
     save_dir = Path(output_dir) if output_dir else root_path.parent
@@ -593,14 +567,19 @@ def save_reports(
             json.dump(summary_store, f, indent=2, default=str)
         print(f"Summary JSON saved to: {json_path}")
 
+        csv_store = list(summary_store)
         if strict_filter:
-            before = len(summary_store)
-            csv_store = [s for s in summary_store if _passes_strict_filter(s)]
+            before = len(csv_store)
+            csv_store = [s for s in csv_store if _passes_strict_filter(s)]
             dropped = before - len(csv_store)
             if dropped:
                 print(f"Strict filter: dropped {dropped} rows (no formula or exit_status != 0) from CSV")
-        else:
-            csv_store = list(summary_store)
+        if skip_errors:
+            before = len(csv_store)
+            csv_store = [s for s in csv_store if not _skip_error_row(s)]
+            dropped = before - len(csv_store)
+            if dropped:
+                print(f"Skip errors: dropped {dropped} failed rows from the CSV (kept in JSON and error reports)")
 
         if not csv_store:
             print("No rows passed the strict filter; CSV not written.")
@@ -828,6 +807,7 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
 
     if from_date and summary_store:
         from datetime import datetime
+        summary_store_all = list(summary_store)
         cutoff = datetime.strptime(from_date, "%Y-%m-%d")
         summary_store = [
             s for s in summary_store
@@ -841,8 +821,22 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
             d for d in phonon_store
             if d.get("output_path") in phonopy_paths or (d.get("uuid") and d["uuid"] in uuids)
         ]
+        # The engine error reports honor the same date filter
+        kept_ids = {id(s) for s in summary_store}
+        dropped_dirs = {
+            str(Path(s["output_path"]).parent)
+            for s in summary_store_all
+            if s.get("output_path") and id(s) not in kept_ids
+        }
+        for error_dict in (err_cr, err_fl):
+            for message, paths in list(error_dict.items()):
+                kept = [p for p in paths if str(Path(p)) not in dropped_dirs]
+                if kept:
+                    error_dict[message] = kept
+                else:
+                    error_dict.pop(message)
 
-    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter)
+    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter, skip_errors=skip_errors)
 
     print("\n" + "=" * 60)
     print("REPORTS GENERATION COMPLETE")

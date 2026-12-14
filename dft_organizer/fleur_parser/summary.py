@@ -1,5 +1,6 @@
 import re
 import math
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,61 @@ def _nan_cellpar_results() -> dict:
     }
 
 
+_FATAL_MARKERS = ("MPI_ABORT was invoked", "juDFT", "Error in ")
+_OUT_ERROR_SUCCESS = "Run finished successfully"
+_MIN_DISTANCE = re.compile(r'minDistance="\s*([\d.Ee+-]+)"')
+
+
+def _out_xml_complete(filename: Path) -> bool | None:
+    """True when the XML parses to a ``fleurOutput`` root, False when it is
+    truncated, None when it cannot be read at all."""
+    try:
+        root = ET.parse(filename).getroot()
+    except ET.ParseError:
+        return False
+    except OSError:
+        return None
+    return root.tag == "fleurOutput"
+
+
+def _out_error_fatal(filename: Path) -> str | None:
+    """First fatal marker of a neighboring ``out.error``; the file holds
+    warnings even for successful runs, so a success marker wins."""
+    try:
+        text = (filename.parent / "out.error").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    if _OUT_ERROR_SUCCESS in text:
+        return None
+    for marker in _FATAL_MARKERS:
+        if marker in text:
+            return marker
+    return None
+
+
+def _inp_min_distance(filename: Path) -> float | None:
+    """Density convergence threshold of this run from the neighboring ``inp.xml``."""
+    try:
+        match = _MIN_DISTANCE.search((filename.parent / "inp.xml").read_text(errors="ignore"))
+    except OSError:
+        return None
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def _round_summary(results: dict) -> dict:
+    """Round the summary but keep the density residual exact (values ~1e-9)."""
+    residual = results.get("scf_residual")
+    rounded = round_floats(results, 2)
+    if residual is not None:
+        rounded["scf_residual"] = residual
+    return rounded
+
+
 def parse_fleur_out_xml(filename: Path) -> dict:
     """
     Parse FLEUR out.xml file using masci_tools and return results dictionary
@@ -67,6 +123,8 @@ def parse_fleur_out_xml(filename: Path) -> dict:
                 "chemical_formula": float("nan"),
                 "total_energy": float("nan"),
                 "fermi_energy": float("nan"),
+                "program_finished": None,
+                "scf_residual": None,
                 "scf_converged": None,
                 "scf_iterations_total": None,
                 "scf_iterations_last": None,
@@ -74,13 +132,14 @@ def parse_fleur_out_xml(filename: Path) -> dict:
                 "exit_message": f"FLEUR out.xml could not be parsed: {e}"
                 }
         print(f"Error parsing file {filename}: {e}")
-        return results
+        return _round_summary(results)
 
     results = {}
 
-    # CPU time: walltime in sec -> in hours
+    # CPU time: walltime in sec -> in hours; a negative walltime (broken
+    # start/end dates of an aborted run) is unusable for the report
     walltime_sec = parsed_data.get("walltime", float("nan"))
-    results["duration"] = walltime_sec / 3600 if walltime_sec else float("nan")
+    results["duration"] = walltime_sec / 3600 if walltime_sec and walltime_sec > 0 else float("nan")
 
     results["bandgap"] = parsed_data.get("bandgap", float("nan"))
 
@@ -116,20 +175,48 @@ def parse_fleur_out_xml(filename: Path) -> dict:
             results[key] = None
     denconv = parsed_data.get("density_convergence")
     try:
-        results["scf_converged"] = (
-            float(denconv) < 1e-4 if denconv is not None else None
-        )
+        results["scf_residual"] = float(denconv) if denconv is not None else None
     except (TypeError, ValueError):
+        results["scf_residual"] = None
+    # Compare the actual density residual with the threshold of THIS run when
+    # it is available; without a threshold (minDistance=0 or no inp.xml) the
+    # SCF convergence stays undetermined
+    min_distance = _inp_min_distance(filename)
+    if results["scf_residual"] is None or not min_distance or min_distance <= 0:
         results["scf_converged"] = None
+    else:
+        results["scf_converged"] = results["scf_residual"] < min_distance
     spins = parsed_data.get("spin_dependent_charge_total")
     if isinstance(spins, (list, tuple)) and len(spins) == 2:
         try:
             results["magnetic_moment"] = round(abs(float(spins[0]) - float(spins[1])), 4)
         except (TypeError, ValueError):
             pass
-    results["exit_status"] = 0 if energy is not None else 1
-    if results["exit_status"]:
+    # File-derived status: the XML completeness, the neighboring out.error
+    # and the presence of the final energy decide between 0, 1 and unknown
+    complete = _out_xml_complete(filename)
+    fatal = _out_error_fatal(filename)
+    results["program_finished"] = complete is True and fatal is None
+    if complete is False:
+        results["exit_status"] = 1
+        results["exit_message"] = "FLEUR out.xml is truncated; results may be incomplete"
+    elif fatal is not None:
+        results["exit_status"] = 1
+        results["exit_message"] = f"FLEUR did not finish successfully ({fatal} in out.error)"
+    elif energy is None:
+        results["exit_status"] = 1
         results["exit_message"] = "Calculation did not finish: no final energy"
+    elif results["scf_converged"] is False:
+        results["exit_status"] = 1
+        results["exit_message"] = (
+            f"Electronic SCF convergence was not reached "
+            f"(density residual {results['scf_residual']} >= threshold {min_distance})"
+        )
+    elif complete is True and energy is not None:
+        results["exit_status"] = 0
+    else:
+        results["exit_status"] = None
+        results["exit_message"] = "Could not determine: program completion"
 
     results["fleur_modes"] = parsed_data.get("fleur_modes", {})
 
@@ -163,7 +250,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         results["sum_sq_disp"] = float("nan")
         results["rmsd_disp"] = float("nan")
         results["chemical_formula"] = ""
-        return round_floats(results, 2)
+        return _round_summary(results)
 
     # displacement metrics
     inp_path = filename.parent / "inp.xml"
@@ -174,7 +261,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         results["sum_sq_disp"] = float("nan")
         results["rmsd_disp"] = float("nan")
 
-    return round_floats(results, 2)
+    return _round_summary(results)
 
 
 def parse_fleur_output(filename: Path) -> dict:
@@ -210,6 +297,9 @@ def parse_fleur_output(filename: Path) -> dict:
     results["rmsd_disp"] = float("nan")
     results["total_energy"] = float("nan")
     results["fermi_energy"] = float("nan")
+    results["program_finished"] = bool(time_match)
+    results["scf_residual"] = None
+    results["scf_converged"] = None
     results["exit_status"] = 1
     results["exit_message"] = (
         "Text FLEUR output does not contain the final energy; parse out.xml instead"

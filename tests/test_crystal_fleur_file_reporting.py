@@ -20,6 +20,7 @@ def test_parse_crystal_converged_optimisation():
     assert row["chemical_formula"] == "Pr"
     assert row["total_energy"] == pytest.approx(-14068.5)
     assert row["fermi_energy"] == pytest.approx(1.82)
+    assert row["program_finished"] is True
     assert row["scf_converged"] is True
     assert row["scf_iterations_total"] == 79
     assert row["scf_iterations_last"] == 8
@@ -33,6 +34,7 @@ def test_parse_crystal_incomplete_optimisation_reports_failure():
     row = parse_crystal_output(CRYSTAL / "optimise_incomplete_OUTPUT")
 
     assert row["scf_converged"] is True
+    assert row["program_finished"] is False
     assert row["total_energy"] == pytest.approx(-3504.56)
     assert row["scf_iterations_total"] == 9
     assert row["scf_iterations_last"] == 3
@@ -41,24 +43,44 @@ def test_parse_crystal_incomplete_optimisation_reports_failure():
     assert row["exit_message"] == "Geometry relaxation did not converge"
 
 
-def test_parse_crystal_scf_has_no_ionic_steps():
+def test_parse_crystal_interrupted_after_scf():
+    # The run converged the SCF and wrote the final energy, then died before
+    # its elastic data: the interruption is a confirmed failure even though
+    # the energy is usable
     row = parse_crystal_output(CRYSTAL / "scf_OUTPUT")
 
     assert row["total_energy"] == pytest.approx(-15274.03)
     assert row["scf_converged"] is True
+    assert row["program_finished"] is False
     assert row["scf_iterations_total"] == 15
     assert row["scf_iterations_last"] == 15
     assert row["ionic_steps"] is None
-    assert row["exit_status"] == 0
+    assert row["exit_status"] == 1
+    # The missing required result is reported before the interruption itself
+    assert row["exit_message"] == "No elastic constants data (ELASTIC.DAT)"
 
 
-def test_parse_crystal_interrupted_scf():
+def test_parse_crystal_interrupted_scf_without_energy():
     row = parse_crystal_output(CRYSTAL / "scf_unfinished_OUTPUT")
 
     assert row["total_energy"] is None
     assert row["scf_converged"] is None
+    assert row["program_finished"] is False
     assert row["exit_status"] == 1
-    assert row["exit_message"] == "Calculation did not finish: no final energy"
+    assert row["exit_message"] == "No elastic constants data (ELASTIC.DAT)"
+
+
+def test_parse_crystal_freqcalc_aborted_after_energy():
+    # A FREQCALC that wrote the SCF energy but was killed before the
+    # frequency tables: the phonon result is missing
+    row = parse_crystal_output(CRYSTAL / "freq_aborted_OUTPUT")
+
+    assert row["total_energy"] == pytest.approx(-184932.48)
+    assert row["scf_converged"] is True
+    assert row["program_finished"] is False
+    assert row["scf_iterations_total"] == 14
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == "Frequency calculation produced no frequency block"
 
 
 def test_parse_crystal_unreadable_output_is_reported_not_raised():
@@ -77,11 +99,90 @@ def test_parse_fleur_out_xml_physics_fields():
     assert row["total_energy"] == pytest.approx(-184196.38)
     assert row["fermi_energy"] == pytest.approx(4.45)
     assert row["bandgap"] == pytest.approx(0.16)
+    assert row["program_finished"] is True
+    assert row["scf_residual"] == pytest.approx(3.4e-09)
+    # No inp.xml next to the fixture: no threshold, convergence undetermined
+    assert row["scf_converged"] is None
     assert row["scf_iterations_total"] == 450
     assert row["scf_iterations_last"] == 1
-    assert row["scf_converged"] is True
     assert row["exit_status"] == 0
     assert "exit_message" not in row
+
+
+def test_parse_fleur_truncated_after_scf_keeps_energy_and_marks_failure(tmp_path):
+    text = (FLEUR / "out.xml").read_text()
+    truncated = tmp_path / "out.xml"
+    truncated.write_text(text[: text.index("</scfLoop>")])
+
+    row = parse_fleur_output(truncated)
+
+    # The recovered energy stays in the row as diagnostics, the truncation is
+    # a confirmed interruption
+    assert row["total_energy"] == pytest.approx(-184196.38)
+    assert row["fermi_energy"] == pytest.approx(4.45)
+    assert row["scf_iterations_total"] == 450
+    assert row["program_finished"] is False
+    assert row["exit_status"] == 1
+    assert (
+        row["exit_message"] == "FLEUR out.xml is truncated; results may be incomplete"
+    )
+
+
+def test_parse_fleur_out_error(tmp_path):
+    out_xml = tmp_path / "out.xml"
+    shutil.copy(FLEUR / "out.xml", out_xml)
+
+    (tmp_path / "out.error").write_text("MPI_ABORT was invoked on rank 40\n")
+    row = parse_fleur_output(out_xml)
+    assert row["program_finished"] is False
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == (
+        "FLEUR did not finish successfully (MPI_ABORT was invoked in out.error)"
+    )
+
+    (tmp_path / "out.error").write_text(
+        "Run finished successfully\nStop message: all done\n"
+    )
+    row = parse_fleur_output(out_xml)
+    assert row["program_finished"] is True
+    assert row["exit_status"] == 0
+
+
+def test_parse_fleur_scf_threshold(tmp_path):
+    out_xml = tmp_path / "out.xml"
+    shutil.copy(FLEUR / "out.xml", out_xml)
+    (tmp_path / "inp.xml").write_text(
+        '<calculationParameters minDistance="0.0001000000" maxiter="450"/>'
+    )
+
+    row = parse_fleur_output(out_xml)
+    assert row["scf_residual"] == pytest.approx(3.4e-09)
+    assert row["scf_converged"] is True
+    assert row["exit_status"] == 0
+
+    text = (FLEUR / "out.xml").read_text()
+    (tmp_path / "out.xml").write_text(text.replace("0.0000000034", "0.01"))
+    row = parse_fleur_output(out_xml)
+    assert row["scf_residual"] == pytest.approx(0.01)
+    assert row["scf_converged"] is False
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == (
+        "Electronic SCF convergence was not reached (density residual 0.01 >= threshold 0.0001)"
+    )
+
+
+def test_parse_fleur_unconverged_residual_without_threshold(tmp_path):
+    # minDistance=0 leaves the convergence undetermined; the actual residual
+    # stays in the row for the analyst
+    out_xml = tmp_path / "out.xml"
+    text = (FLEUR / "out.xml").read_text()
+    out_xml.write_text(text.replace("0.0000000034", "0.01"))
+
+    row = parse_fleur_output(out_xml)
+
+    assert row["scf_residual"] == pytest.approx(0.01)
+    assert row["scf_converged"] is None
+    assert row["exit_status"] == 0
 
 
 def test_parse_fleur_text_output_reports_missing_energy(tmp_path):
@@ -90,6 +191,7 @@ def test_parse_fleur_text_output_reports_missing_energy(tmp_path):
 
     row = parse_fleur_output(out)
 
+    assert row["program_finished"] is True
     assert row["exit_status"] == 1
     assert (
         row["exit_message"]
@@ -111,6 +213,10 @@ def build_tree(tmp_path: Path) -> tuple[Path, Path, Path]:
     return converged, incomplete, fleur_dir
 
 
+def read_json_rows(output: Path) -> list[dict]:
+    return json.loads(next(output.glob("summary_*.json")).read_text())
+
+
 def test_report_keeps_failed_rows_out_of_csv_and_lists_them(tmp_path):
     converged, incomplete, fleur_dir = build_tree(tmp_path)
     output = tmp_path / "reports"
@@ -121,7 +227,7 @@ def test_report_keeps_failed_rows_out_of_csv_and_lists_them(tmp_path):
     )
     assert result.exit_code == 0, (result.output, result.exception)
 
-    rows = json.loads(next(output.glob("summary_*.json")).read_text())
+    rows = read_json_rows(output)
     by_path = {row["output_path"]: row for row in rows}
     assert by_path[str(converged / "OUTPUT")]["exit_status"] == 0
     failed = by_path[str(incomplete / "OUTPUT")]
@@ -133,6 +239,37 @@ def test_report_keeps_failed_rows_out_of_csv_and_lists_them(tmp_path):
     assert str(incomplete / "OUTPUT") not in csv_text
     assert str(converged / "OUTPUT") in csv_text
     assert str(fleur_dir / "out.xml") in csv_text
+
+    report = next(output.glob("report_crystal_*.txt")).read_text()
+    assert "Geometry relaxation did not converge" in report
+    assert str(incomplete / "OUTPUT") in report
+
+
+def test_skip_errors_clears_the_csv_but_keeps_the_diagnostics(tmp_path):
+    converged, incomplete, fleur_dir = build_tree(tmp_path)
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--path",
+            str(tmp_path / "calculations"),
+            "--output-dir",
+            str(output),
+            "--skip-errors",
+        ],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    # The JSON and the error reports keep every row and its reason
+    rows = read_json_rows(output)
+    paths = {row["output_path"] for row in rows}
+    assert str(incomplete / "OUTPUT") in paths
+    assert str(converged / "OUTPUT") in paths
+
+    csv_text = next(output.glob("summary_*.csv")).read_text()
+    assert str(incomplete / "OUTPUT") not in csv_text
+    assert str(converged / "OUTPUT") in csv_text
 
     report = next(output.glob("report_crystal_*.txt")).read_text()
     assert "Geometry relaxation did not converge" in report
@@ -152,35 +289,14 @@ def test_report_lists_broken_fleur_xml_as_failed(tmp_path):
     )
     assert result.exit_code == 0, (result.output, result.exception)
 
-    rows = json.loads(next(output.glob("summary_*.json")).read_text())
+    rows = read_json_rows(output)
     row = next(r for r in rows if r["engine"] == "fleur")
     assert row["exit_status"] == 1
-    assert row["exit_message"] == "Calculation did not finish: no final energy"
+    assert (
+        row["exit_message"] == "FLEUR out.xml is truncated; results may be incomplete"
+    )
 
     report = next(output.glob("report_fleur_*.txt")).read_text()
     assert str(fleur_dir / "out.xml") in report
     csv_files = list(output.glob("summary_*.csv"))
     assert not csv_files or str(fleur_dir / "out.xml") not in csv_files[0].read_text()
-
-
-def test_skip_errors_drops_failed_calculations(tmp_path):
-    converged, incomplete, fleur_dir = build_tree(tmp_path)
-    output = tmp_path / "reports"
-
-    result = CliRunner().invoke(
-        cli,
-        [
-            "--path",
-            str(tmp_path / "calculations"),
-            "--output-dir",
-            str(output),
-            "--skip-errors",
-        ],
-    )
-    assert result.exit_code == 0, (result.output, result.exception)
-
-    rows = json.loads(next(output.glob("summary_*.json")).read_text())
-    paths = {row["output_path"] for row in rows}
-    assert str(incomplete / "OUTPUT") not in paths
-    assert str(converged / "OUTPUT") in paths
-    assert str(fleur_dir / "out.xml") in paths
