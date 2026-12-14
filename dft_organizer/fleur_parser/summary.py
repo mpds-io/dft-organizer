@@ -302,6 +302,12 @@ def parse_fleur_output(filename: Path) -> dict:
     time_match = re.search(r"Total execution time:\s*(\d+)sec", content)
     results["duration"] = float(time_match.group(1)) / 3600 if time_match else float("nan")
 
+    # The text fallback of modern FLEUR runs still prints the final energy
+    # and the execution time; the XML stays the primary source
+    energy_matches = re.findall(r"total energy=\s*([-\d.Ee+]+)\s*htr", content, re.IGNORECASE)
+    energy = float(energy_matches[-1]) * _HARTREE_TO_EV if energy_matches else None
+    results["total_energy"] = energy
+
     bandgap_match = re.search(r"bandgap\s*:\s*([\d\.E+-]+)\s*htr", content, re.IGNORECASE)
     if not bandgap_match:
         bandgap_match = re.search(
@@ -313,14 +319,21 @@ def parse_fleur_output(filename: Path) -> dict:
 
     results["sum_sq_disp"] = float("nan")
     results["rmsd_disp"] = float("nan")
-    results["total_energy"] = float("nan")
+    if "total_energy" not in results:
+        results["total_energy"] = float("nan")
     results["fermi_energy"] = float("nan")
     results["program_finished"] = bool(time_match)
     results["scf_residual"] = None
     results["scf_converged"] = None
-    results["exit_status"] = 1
-    results["exit_message"] = (
-        "Text FLEUR output does not contain the final energy; parse out.xml instead"
-    )
+    if energy is None:
+        results["exit_status"] = 1
+        results["exit_message"] = (
+            "Text FLEUR output does not contain the final energy; parse out.xml instead"
+        )
+    elif not time_match:
+        results["exit_status"] = 1
+        results["exit_message"] = "Text FLEUR output has no execution time block"
+    else:
+        results["exit_status"] = 0
 
     return round_floats(results, 2)

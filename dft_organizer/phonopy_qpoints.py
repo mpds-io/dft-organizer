@@ -160,6 +160,13 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
     for key in ("engine", "chemical_formula"):
         row[key] = calculation.get(key) if calculation else None
     row["linked_output_path"] = calculation["output_path"] if calculation else None
+    # The binding rests on the primitive cell volume and the formula. It is
+    # confirmed when the matched calculation is the optimization itself (its
+    # own geometry matched the Phonopy primitive cell); a match through an
+    # SCF-only pool leaves the link to an optimization unconfirmed.
+    row["optimise_link_confirmed"] = (
+        calculation.get("calc_type") == "optimise" if calculation else None
+    )
     if calculation is not None:
         row["details"] = parsed["details"]
     return row

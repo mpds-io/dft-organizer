@@ -139,9 +139,20 @@ def _freq_block_in_text(text: str) -> bool:
 
 
 def _crystal_result_ready(
-    calc_dir: Path, subtype: str, optgeom: bool, ion_converged, energy, text: str
+    calc_dir: Path,
+    subtype: str,
+    optgeom: bool,
+    ion_converged,
+    energy,
+    text: str,
+    prop_stage: bool = False,
 ) -> tuple[bool | None, str]:
-    """Whether the required result of the run is present, and why it is not."""
+    """Whether the required result of the run is present, and why it is not.
+
+    ``prop_stage`` marks the properties stage (``OUTPUT_prop`` or a
+    properties-only OUTPUT): the SCF energy is not its result, and a generic
+    properties run without side files has no defined result to confirm.
+    """
     if optgeom:
         return ion_converged is True, "Geometry relaxation did not converge"
     if subtype == "transport":
@@ -169,6 +180,8 @@ def _crystal_result_ready(
             or _freq_block_in_text(text)
         )
         return present, "Frequency calculation produced no frequency block"
+    if prop_stage:
+        return None, "No result file of a generic properties run"
     return energy is not None, "Calculation did not finish: no final energy"
 
 
@@ -301,7 +314,7 @@ def _parse_properties_only(path: Path) -> dict:
     results["program_finished"] = program_finished
     subtype = refine_crystal_properties_type(path.parent, path)
     result_ready, result_message = _crystal_result_ready(
-        path.parent, subtype, False, None, None, content
+        path.parent, subtype, False, None, None, content, prop_stage=True
     )
 
     duration_match = re.search(r"TOTAL CPU TIME\s*=\s*([\d.]+)", content)
@@ -551,11 +564,12 @@ def parse_crystal_output(path: Path) -> dict:
     results["scf_iterations_last"] = int(ncycles[-1]) if ncycles else None
     results["ionic_steps"] = len(ncycles) if optgeom else None
 
+    prop_stage = path.name.upper() == "OUTPUT_PROP"
     subtype = refine_crystal_properties_type(
         path.parent, path, allow_side_files=not (path.parent / "OUTPUT_prop").is_file()
     )
     result_ready, result_message = _crystal_result_ready(
-        path.parent, subtype, optgeom, ion_converged, energy, text
+        path.parent, subtype, optgeom, ion_converged, energy, text, prop_stage
     )
     _set_exit_status(results, program_finished, scf_converged, result_ready, result_message)
 

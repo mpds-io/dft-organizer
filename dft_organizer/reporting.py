@@ -370,58 +370,57 @@ def scan_calculations(
                 print(f"ABACUS OUTPUT FOUND IN {abacus_log}")
                 print(get_table_string(summary))
             continue
-        if current_dir == root_path:
-            continue
-
         engine = detect_engine(filenames, current_dir)
 
         if engine == "crystal" and ("OUTPUT" in filenames or "OUTPUT_prop" in filenames):
             if engine_type and engine_type != "crystal":
                 continue
+            # A directory can hold two stages: the SCF OUTPUT and the OUTPUT_prop
+            # of the separate properties run. Side DAT files belong to the stage
+            # that created them.
+            stages = []
+            if "OUTPUT" in filenames and not is_properties_output(current_dir / "OUTPUT"):
+                stages.append((current_dir / "OUTPUT", False))
             if "OUTPUT_prop" in filenames:
-                output_path = current_dir / "OUTPUT_prop"
-            else:
-                output_path = current_dir / "OUTPUT"
+                stages.append((current_dir / "OUTPUT_prop", True))
+            if not stages:
+                stages.append((current_dir / "OUTPUT", True))
 
-            if is_properties_output(output_path):
-                calc_type = "properties"
-            elif "OUTPUT_prop" in filenames:
-                calc_type = "properties"
-            else:
-                calc_type = "scf"
+            for output_path, own_side_files in stages:
+                if own_side_files:
+                    calc_type = "properties"
+                else:
+                    calc_type = "scf"
 
-            summary = parse_crystal_output(output_path)
+                summary = parse_crystal_output(output_path)
 
-            if calc_type == "scf" and summary.get("optgeom") is True:
-                calc_type = "optimise"
+                if calc_type == "scf" and summary.get("optgeom") is True:
+                    calc_type = "optimise"
 
-            if calc_type == "properties":
-                calc_type = refine_crystal_properties_type(current_dir, output_path)
-            elif calc_type == "scf":
-                # Side DAT files belong to the separate OUTPUT_prop stage of
-                # the directory when it exists
-                refined = refine_crystal_properties_type(
-                    current_dir,
-                    output_path,
-                    allow_side_files=not (current_dir / "OUTPUT_prop").is_file(),
-                )
-                if refined != "properties":
-                    calc_type = refined
+                if calc_type == "properties":
+                    calc_type = refine_crystal_properties_type(current_dir, output_path)
+                elif calc_type == "scf":
+                    refined = refine_crystal_properties_type(
+                        current_dir, output_path, allow_side_files=own_side_files
+                    )
+                    if refined != "properties":
+                        calc_type = refined
 
-            summary["output_path"] = str(output_path)
-            summary["engine"] = engine
-            summary["calc_type"] = calc_type
-            summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
-            uuid = extract_uuid_from_path(output_path, root_path)
-            summary["uuid"] = uuid
-            register_calculation(calculations, summary, current_dir)
-            if calculation_type != "all" and calc_type != calculation_type:
-                continue
-            summary_store.append(summary)
-            _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="crystal")
-            if verbose:
-                print(f"{engine.upper()} OUTPUT FOUND IN {output_path}")
-                print(get_table_string(summary))
+                summary["output_path"] = str(output_path)
+                summary["engine"] = engine
+                summary["calc_type"] = calc_type
+                summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+                uuid = extract_uuid_from_path(output_path, root_path)
+                summary["uuid"] = uuid
+                register_calculation(calculations, summary, current_dir)
+                if calculation_type != "all" and calc_type != calculation_type:
+                    continue
+                summary_store.append(summary)
+                if own_side_files:
+                    _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="crystal")
+                if verbose:
+                    print(f"{engine.upper()} OUTPUT FOUND IN {output_path}")
+                    print(get_table_string(summary))
 
         elif engine == "fleur" and ("out" in filenames or "out.xml" in filenames):
             if engine_type and engine_type != "fleur":

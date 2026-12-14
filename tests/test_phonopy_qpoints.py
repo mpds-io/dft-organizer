@@ -9,7 +9,12 @@ from click.testing import CliRunner
 
 from dft_organizer.abacus_parser import read_structure
 from dft_organizer.cli.report_cli import cli
-from dft_organizer.phonopy_qpoints import cell_volume, find_calculation, parse_qpoints
+from dft_organizer.phonopy_qpoints import (
+    cell_volume,
+    find_calculation,
+    parse_qpoints,
+    qpoints_summary,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SI = {"chemical_formula": "Si", "engine": "abacus", "exit_status": 0, "output_path": "a", "calc_date": "2026-11-01 00:00:00"}
@@ -134,6 +139,25 @@ def test_relaxation_is_the_preferred_attribution():
     calculation, message = find_calculation([failed_without_structure, forces], volume)
     assert calculation is None
     assert message == "The relaxation with a matching cell did not finish successfully"
+
+
+def test_optimise_link_confidence(tmp_path):
+    yaml_path = tmp_path / "qpoints.yaml"
+    yaml_path.write_text(qpoints_text(silicon_cell()))
+    optimise = {**silicon_row(silicon_cell()), "calc_type": "optimise", "exit_status": 0, "output_path": "r"}
+    scf = {**silicon_row(silicon_cell()), "calc_type": "scf", "exit_status": 0, "output_path": "b"}
+
+    row = qpoints_summary(yaml_path, [optimise])
+    assert row["optimise_link_confirmed"] is True
+
+    # matched through formula and volume only: the link to an optimization
+    # stays unconfirmed
+    row = qpoints_summary(yaml_path, [scf])
+    assert row["optimise_link_confirmed"] is False
+
+    row = qpoints_summary(yaml_path, [])
+    assert row["optimise_link_confirmed"] is None
+    assert row["exit_status"] == 0
 
 
 def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):

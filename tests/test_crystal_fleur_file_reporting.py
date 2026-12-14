@@ -258,6 +258,72 @@ def test_parse_fleur_text_output_reports_missing_energy(tmp_path):
     assert row["duration"] == pytest.approx(1.0)
 
 
+def test_parse_fleur_text_output_with_energy(tmp_path):
+    # Old text-only runs still print the final energy in Hartree
+    out = tmp_path / "out"
+    out.write_text(
+        "---->    total energy=   -100.5000000000 htr\n"
+        "FERHIS:  Fermi-Energy by histogram:\n"
+        "          bandgap                     :   0.031891 htr\n"
+        "Total execution time: 844sec\n"
+    )
+
+    row = parse_fleur_output(out)
+
+    assert row["total_energy"] == pytest.approx(-100.5 * 27.2114, abs=0.011)
+    assert row["bandgap"] == pytest.approx(0.031891 * 27.2114, abs=0.011)
+    assert row["program_finished"] is True
+    assert row["exit_status"] == 0
+    assert "exit_message" not in row
+
+
+def test_report_reads_a_single_calculation_folder(tmp_path):
+    data = tmp_path / "single"
+    data.mkdir()
+    shutil.copy(CRYSTAL / "optimise_converged_OUTPUT", data / "OUTPUT")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    assert len(rows) == 1
+    assert rows[0]["exit_status"] == 0
+    assert next(output.glob("summary_*.csv")).read_text().count("\n") == 2
+
+
+def test_report_keeps_both_stages_of_a_directory(tmp_path):
+    data = tmp_path / "combined"
+    data.mkdir()
+    shutil.copy(CRYSTAL / "combined_scf_OUTPUT", data / "OUTPUT")
+    shutil.copy(CRYSTAL / "combined_prop_OUTPUT_prop", data / "OUTPUT_prop")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    by_name = {Path(row["output_path"]).name: row for row in rows}
+    assert set(by_name) == {"OUTPUT", "OUTPUT_prop"}
+
+    scf = by_name["OUTPUT"]
+    assert scf["calc_type"] == "scf"
+    # the SCF row keeps its energy; the side files of the properties stage
+    # do not duplicate frequencies onto it
+    assert scf["total_energy"] == pytest.approx(-7380.22)
+    assert scf["exit_status"] == 0
+    assert not scf.get("has_phonons")
+
+    prop = by_name["OUTPUT_prop"]
+    assert prop["calc_type"] == "properties"
+    assert prop["exit_status"] is None
+    assert prop["exit_message"] == "Could not determine: requested result"
+
+
 def build_tree(tmp_path: Path) -> tuple[Path, Path, Path]:
     data = tmp_path / "calculations"
     converged = data / "converged"
