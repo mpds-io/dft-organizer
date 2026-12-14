@@ -19,8 +19,8 @@ def test_parse_crystal_converged_optimisation():
     row = parse_crystal_output(CRYSTAL / "optimise_converged_OUTPUT")
 
     assert row["chemical_formula"] == "Pr"
-    assert row["total_energy"] == pytest.approx(-14068.5)
-    assert row["fermi_energy"] == pytest.approx(1.82)
+    assert row["total_energy"] == pytest.approx(-14068.503496844402)
+    assert row["fermi_energy"] == pytest.approx(1.820326)
     assert row["program_finished"] is True
     assert row["scf_converged"] is True
     assert row["scf_iterations_total"] == 79
@@ -97,8 +97,8 @@ def test_parse_fleur_out_xml_physics_fields():
     row = parse_fleur_output(FLEUR / "out.xml")
 
     assert row["chemical_formula"] == "Cu2O"
-    assert row["total_energy"] == pytest.approx(-184196.38)
-    assert row["fermi_energy"] == pytest.approx(4.45)
+    assert row["total_energy"] == pytest.approx(-184196.3759319529)
+    assert row["fermi_energy"] == pytest.approx(4.453334)
     assert row["bandgap"] == pytest.approx(0.16)
     assert row["program_finished"] is True
     assert row["scf_residual"] == pytest.approx(3.4e-09)
@@ -176,8 +176,8 @@ def test_parse_fleur_truncated_after_scf_keeps_energy_and_marks_failure(tmp_path
 
     # The recovered energy stays in the row as diagnostics, the truncation is
     # a confirmed interruption
-    assert row["total_energy"] == pytest.approx(-184196.38)
-    assert row["fermi_energy"] == pytest.approx(4.45)
+    assert row["total_energy"] == pytest.approx(-184196.3759319529)
+    assert row["fermi_energy"] == pytest.approx(4.453334)
     assert row["scf_iterations_total"] == 450
     assert row["program_finished"] is False
     assert row["exit_status"] == 1

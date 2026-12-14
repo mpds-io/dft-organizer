@@ -571,7 +571,6 @@ def parse_crystal_output(path: Path) -> dict:
     result_ready, result_message = _crystal_result_ready(
         path.parent, subtype, optgeom, ion_converged, energy, text, prop_stage
     )
-    _set_exit_status(results, program_finished, scf_converged, result_ready, result_message)
 
     # seebeck
     seebeck_file = path.parent / "SEEBECK.DAT"
@@ -631,7 +630,14 @@ def parse_crystal_output(path: Path) -> dict:
     # displacement metrics
     results.update(_structure_displacement(structs if isinstance(structs, list) else []))
 
-    return round_floats(results, 2)
+    _set_exit_status(results, program_finished, scf_converged, result_ready, result_message)
+
+    # Energy and Fermi level keep their precision in the machine report
+    summary = round_floats(results, 2)
+    for key in ("total_energy", "fermi_energy"):
+        if results.get(key) is not None:
+            summary[key] = results[key]
+    return summary
 
 
 if __name__ == "__main__":

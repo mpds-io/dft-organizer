@@ -132,6 +132,11 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
     successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
     if not successful:
         return None, "The calculations with a matching cell did not finish successfully"
+    # A phonopy chain never mixes engines: when calculations of different
+    # engines match the same primitive cell, the match is accidental
+    engines = {row.get("engine") for row in compatible if row.get("engine")}
+    if len(engines) > 1:
+        return None, "Calculations of different engines match the Phonopy primitive cell"
     pool = [row for row in successful if row.get("calc_type") == "optimise"] or successful
     if len({(row.get("chemical_formula"), row.get("engine")) for row in pool}) > 1:
         return None, "Different calculations match the Phonopy primitive cell"

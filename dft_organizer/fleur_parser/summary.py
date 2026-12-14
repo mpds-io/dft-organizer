@@ -121,11 +121,12 @@ def _inp_min_distance(filename: Path) -> float | None:
 
 
 def _round_summary(results: dict) -> dict:
-    """Round the summary but keep the density residual exact (values ~1e-9)."""
-    residual = results.get("scf_residual")
+    """Round the summary but keep the density residual exact (values ~1e-9)
+    and the energy and Fermi level unrounded for the machine report."""
     rounded = round_floats(results, 2)
-    if residual is not None:
-        rounded["scf_residual"] = residual
+    for key in ("scf_residual", "total_energy", "fermi_energy"):
+        if results.get(key) is not None:
+            rounded[key] = results[key]
     return rounded
 
 

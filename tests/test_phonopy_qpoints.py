@@ -160,6 +160,19 @@ def test_optimise_link_confidence(tmp_path):
     assert row["exit_status"] == 0
 
 
+def test_cross_engine_match_is_rejected(tmp_path):
+    # An accidental volume match with a calculation of another engine must
+    # not attribute the q-points
+    unit = silicon_row(silicon_cell())
+    foreign = {**unit, "engine": "crystal", "calc_type": "optimise", "exit_status": 0, "output_path": "c"}
+    abacus = {**unit, "engine": "abacus", "calc_type": "scf", "exit_status": 0, "output_path": "a"}
+    volume = cell_volume(unit)
+
+    calculation, message = find_calculation([abacus, foreign], volume)
+    assert calculation is None
+    assert message == "Calculations of different engines match the Phonopy primitive cell"
+
+
 def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):
     data = tmp_path / "calculations"
     relax = data / "relax"
