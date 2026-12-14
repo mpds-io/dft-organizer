@@ -108,6 +108,15 @@ _FERMI_LINE = re.compile(r"FERMI ENERGY:\s*([-+0-9.Ee]+)\s*Ha")
 
 _SCFLINE = re.compile(r" == SCF ENDED - ([^\n]+)")
 
+_FORCES_BLOCK = re.compile(
+    r"CARTESIAN FORCES IN HARTREE/BOHR[^\n]*\n(.*?)\n\s*RESULTANT FORCE",
+    re.DOTALL,
+)
+_FORCE_LINE = re.compile(
+    r"^\s*\d+\s+\d+\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s*$",
+    re.MULTILINE,
+)
+
 _PROPS_TIMING = re.compile(r"TOTAL CPU TIME\s*=")
 
 
@@ -129,6 +138,19 @@ def _last_scf_converged(text: str) -> bool | None:
     if not matches:
         return None
     return matches[-1].strip().upper().startswith("CONVERGENCE ON ENERGY")
+
+
+def _forces_from_text(text: str) -> list[list[float]] | None:
+    """Forces of the last ``CARTESIAN FORCES IN HARTREE/BOHR`` block, in
+    Hartree/Bohr. CRYSTAL prints one line per atom of the cell."""
+    blocks = _FORCES_BLOCK.findall(text)
+    if not blocks:
+        return None
+    forces = [
+        [float(m.group(1)), float(m.group(2)), float(m.group(3))]
+        for m in _FORCE_LINE.finditer(blocks[-1])
+    ]
+    return forces or None
 
 
 def _freq_block_in_text(text: str) -> bool:
@@ -558,6 +580,10 @@ def parse_crystal_output(path: Path) -> dict:
 
     results["total_energy"] = energy
     results["fermi_energy"] = _fermi_energy_from_text(text)
+    forces = _forces_from_text(text)
+    if forces is not None:
+        results["final_forces"] = forces
+        results["force_unit"] = "Hartree/Bohr"
     results["program_finished"] = program_finished
     results["scf_converged"] = scf_converged
     results["scf_iterations_total"] = int(sum(ncycles)) if ncycles else None
@@ -632,9 +658,9 @@ def parse_crystal_output(path: Path) -> dict:
 
     _set_exit_status(results, program_finished, scf_converged, result_ready, result_message)
 
-    # Energy and Fermi level keep their precision in the machine report
+    # Energy, Fermi level and forces keep their precision in the machine report
     summary = round_floats(results, 2)
-    for key in ("total_energy", "fermi_energy"):
+    for key in ("total_energy", "fermi_energy", "final_forces"):
         if results.get(key) is not None:
             summary[key] = results[key]
     return summary

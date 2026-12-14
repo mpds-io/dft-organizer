@@ -239,6 +239,7 @@ def _enrich_summary_with_phonons(
     calc_dir: Path,
     phonon_store: list[dict[str, Any]],
     engine: str,
+    allow_side_files: bool = True,
 ) -> None:
     """Detect phonon output files in the calculation directory, parse them,
     add compact phonon fields to ``summary`` in-place, and append detailed
@@ -259,7 +260,7 @@ def _enrich_summary_with_phonons(
 
     try:
         if engine == "crystal":
-            parsed = parse_phonon_output_crystal(calc_dir)
+            parsed = parse_phonon_output_crystal(calc_dir) if allow_side_files else None
             if not parsed:
                 output_path = summary.get("output_path")
                 if output_path:
@@ -378,19 +379,19 @@ def scan_calculations(
             # A directory can hold two stages: the SCF OUTPUT and the OUTPUT_prop
             # of the separate properties run. Side DAT files belong to the stage
             # that created them.
+            has_prop_stage = "OUTPUT_prop" in filenames
             stages = []
             if "OUTPUT" in filenames and not is_properties_output(current_dir / "OUTPUT"):
-                stages.append((current_dir / "OUTPUT", False))
-            if "OUTPUT_prop" in filenames:
-                stages.append((current_dir / "OUTPUT_prop", True))
+                # The DAT files of the directory belong to this SCF stage only
+                # when it does not share the directory with an OUTPUT_prop
+                stages.append((current_dir / "OUTPUT", False, not has_prop_stage))
+            if has_prop_stage:
+                stages.append((current_dir / "OUTPUT_prop", True, True))
             if not stages:
-                stages.append((current_dir / "OUTPUT", True))
+                stages.append((current_dir / "OUTPUT", True, True))
 
-            for output_path, own_side_files in stages:
-                if own_side_files:
-                    calc_type = "properties"
-                else:
-                    calc_type = "scf"
+            for output_path, is_prop_stage, owns_side_files in stages:
+                calc_type = "properties" if is_prop_stage else "scf"
 
                 summary = parse_crystal_output(output_path)
 
@@ -401,7 +402,7 @@ def scan_calculations(
                     calc_type = refine_crystal_properties_type(current_dir, output_path)
                 elif calc_type == "scf":
                     refined = refine_crystal_properties_type(
-                        current_dir, output_path, allow_side_files=own_side_files
+                        current_dir, output_path, allow_side_files=owns_side_files
                     )
                     if refined != "properties":
                         calc_type = refined
@@ -416,8 +417,16 @@ def scan_calculations(
                 if calculation_type != "all" and calc_type != calculation_type:
                     continue
                 summary_store.append(summary)
-                if own_side_files:
-                    _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="crystal")
+                # Phonons come from the stage DAT files when they belong to
+                # this stage, and from the MODES blocks of the OUTPUT itself
+                # in any case
+                _enrich_summary_with_phonons(
+                    summary,
+                    current_dir,
+                    phonon_store,
+                    engine="crystal",
+                    allow_side_files=owns_side_files,
+                )
                 if verbose:
                     print(f"{engine.upper()} OUTPUT FOUND IN {output_path}")
                     print(get_table_string(summary))
@@ -530,7 +539,8 @@ def _skip_error_row(row: dict) -> bool:
     a CRYSTAL/FLEUR row without a usable duration. The row still reaches the
     JSON and the error reports, so the reason stays visible."""
     exit_status = row.get("exit_status")
-    if exit_status is not None and exit_status != 0:
+    if exit_status != 0:
+        # None (unknown state) is not a confirmed success either
         return True
     if row.get("engine") in ("crystal", "fleur"):
         duration = row.get("duration")

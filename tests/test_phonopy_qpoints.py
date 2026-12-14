@@ -173,6 +173,26 @@ def test_cross_engine_match_is_rejected(tmp_path):
     assert message == "Calculations of different engines match the Phonopy primitive cell"
 
 
+def test_volume_match_with_a_different_shape_stays_unconfirmed(tmp_path):
+    # Same volume, different cell shape: the volume match is a presumed
+    # binding only, the link to the optimization is not confirmed
+    cell = silicon_cell()
+    stretched = cell * np.array([[1.2, 1.2, 1.2], [1.2, 1.2, 1.2], [(1 / 1.44), (1 / 1.44), (1 / 1.44)]])
+    assert cell_volume(silicon_row(stretched)) == pytest.approx(cell_volume(silicon_row(cell)), rel=0.001)
+    optimise = {
+        **silicon_row(stretched),
+        "calc_type": "optimise",
+        "exit_status": 0,
+        "output_path": "r",
+    }
+    yaml_path = tmp_path / "qpoints.yaml"
+    yaml_path.write_text(qpoints_text(cell))
+
+    row = qpoints_summary(yaml_path, [optimise])
+    assert row["engine"] == "abacus"
+    assert row["optimise_link_confirmed"] is False
+
+
 def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):
     data = tmp_path / "calculations"
     relax = data / "relax"

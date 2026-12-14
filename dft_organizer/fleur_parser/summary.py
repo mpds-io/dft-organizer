@@ -67,6 +67,24 @@ def _out_xml_complete(filename: Path) -> bool | None:
     return root.tag == "fleurOutput"
 
 
+def _out_error_success(filename: Path) -> bool:
+    """True when the neighboring ``out.error`` reports a normal completion."""
+    try:
+        text = (filename.parent / "out.error").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return _OUT_ERROR_SUCCESS in text
+
+
+def _completion_marker(filename: Path) -> bool:
+    """The ``endDateAndTime`` element is written when FLEUR finishes normally."""
+    try:
+        text = filename.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return "<endDateAndTime" in text
+
+
 def _out_error_fatal(filename: Path) -> str | None:
     """First fatal marker of a neighboring ``out.error``; the file holds
     warnings even for successful runs, so a success marker wins."""
@@ -107,11 +125,18 @@ def _iteration_counts(filename: Path) -> tuple[int | None, int | None]:
 
 
 def _inp_min_distance(filename: Path) -> float | None:
-    """Density convergence threshold of this run from the neighboring ``inp.xml``."""
+    """Density convergence threshold of this run: from the neighboring
+    ``inp.xml`` when present, otherwise from the input embedded in the
+    ``<scfLoop>`` header of ``out.xml`` itself."""
     try:
         match = _MIN_DISTANCE.search((filename.parent / "inp.xml").read_text(errors="ignore"))
     except OSError:
-        return None
+        match = None
+    if not match:
+        try:
+            match = _MIN_DISTANCE.search(filename.read_text(encoding="utf-8", errors="ignore"))
+        except OSError:
+            return None
     if not match:
         return None
     try:
@@ -121,10 +146,11 @@ def _inp_min_distance(filename: Path) -> float | None:
 
 
 def _round_summary(results: dict) -> dict:
-    """Round the summary but keep the density residual exact (values ~1e-9)
-    and the energy and Fermi level unrounded for the machine report."""
+    """Round the summary but keep the density residual exact (values ~1e-9),
+    the energy and Fermi level unrounded for the machine report and the
+    forces at their printed precision."""
     rounded = round_floats(results, 2)
-    for key in ("scf_residual", "total_energy", "fermi_energy"):
+    for key in ("scf_residual", "total_energy", "fermi_energy", "final_forces"):
         if results.get(key) is not None:
             rounded[key] = results[key]
     return rounded
@@ -205,6 +231,17 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         results["scf_converged"] = None
     else:
         results["scf_converged"] = results["scf_residual"] < min_distance
+    # Forces of the representative atoms, in the units of the XML
+    force_atoms = parsed_data.get("force_atoms")
+    if force_atoms:
+        try:
+            results["final_forces"] = [
+                [float(fx), float(fy), float(fz)] for _atom, (fx, fy, fz) in force_atoms
+            ]
+            results["force_unit"] = parsed_data.get("force_units") or "Htr/bohr"
+        except (TypeError, ValueError):
+            pass
+
     spins = parsed_data.get("spin_dependent_charge_total")
     if isinstance(spins, (list, tuple)) and len(spins) == 2:
         try:
@@ -215,13 +252,19 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     # and the presence of the final energy decide between 0, 1 and unknown
     complete = _out_xml_complete(filename)
     fatal = _out_error_fatal(filename)
-    results["program_finished"] = complete is True and fatal is None
+    finished = _completion_marker(filename) or _out_error_success(filename)
+    results["program_finished"] = complete is True and fatal is None and finished
     if complete is False:
         results["exit_status"] = 1
         results["exit_message"] = "FLEUR out.xml is truncated; results may be incomplete"
     elif fatal is not None:
         results["exit_status"] = 1
         results["exit_message"] = f"FLEUR did not finish successfully ({fatal} in out.error)"
+    elif not finished:
+        results["exit_status"] = 1
+        results["exit_message"] = (
+            "FLEUR did not finish normally (no endDateAndTime completion marker)"
+        )
     elif energy is None:
         results["exit_status"] = 1
         results["exit_message"] = "Calculation did not finish: no final energy"

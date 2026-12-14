@@ -229,6 +229,38 @@ def test_parse_fleur_scf_threshold(tmp_path):
     )
 
 
+def test_parse_fleur_threshold_from_embedded_input(tmp_path):
+    # Archives without a separate inp.xml: the threshold of the <scfLoop>
+    # header inside out.xml is used
+    out_xml = tmp_path / "out.xml"
+    text = (FLEUR / "out.xml").read_text()
+    text = text.replace(
+        '<scfLoop itmax="450" minDistance="0.0000000000"',
+        '<scfLoop itmax="450" minDistance="0.0001000000"',
+    )
+    out_xml.write_text(text.replace("0.0000000034", "0.01"))
+
+    row = parse_fleur_output(out_xml)
+    assert row["scf_converged"] is False
+    assert row["exit_status"] == 1
+
+
+def test_parse_fleur_missing_completion_marker(tmp_path):
+    # A syntactically valid XML without the endDateAndTime completion marker
+    # is an interrupted run
+    out_xml = tmp_path / "out.xml"
+    text = (FLEUR / "out.xml").read_text()
+    marker_line = next(line for line in text.splitlines() if "<endDateAndTime" in line)
+    out_xml.write_text(text.replace(marker_line, ""))
+
+    row = parse_fleur_output(out_xml)
+    assert row["program_finished"] is False
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == (
+        "FLEUR did not finish normally (no endDateAndTime completion marker)"
+    )
+
+
 def test_parse_fleur_unconverged_residual_without_threshold(tmp_path):
     # minDistance=0 leaves the convergence undetermined; the actual residual
     # stays in the row for the analyst
@@ -241,6 +273,16 @@ def test_parse_fleur_unconverged_residual_without_threshold(tmp_path):
     assert row["scf_residual"] == pytest.approx(0.01)
     assert row["scf_converged"] is None
     assert row["exit_status"] == 0
+
+
+def test_parse_crystal_forces_from_output():
+    # CARTESIAN FORCES IN HARTREE/BOHR of the last SCF, one line per atom
+    row = parse_crystal_output(CRYSTAL / "forces_freqcalc_OUTPUT")
+
+    forces = row["final_forces"]
+    assert len(forces) == 8
+    assert forces[0][0] == pytest.approx(-2.156799846240e-10, abs=1e-16)
+    assert row["force_unit"] == "Hartree/Bohr"
 
 
 def test_parse_fleur_text_output_reports_missing_energy(tmp_path):
@@ -275,6 +317,38 @@ def test_parse_fleur_text_output_with_energy(tmp_path):
     assert row["program_finished"] is True
     assert row["exit_status"] == 0
     assert "exit_message" not in row
+
+
+def test_report_keeps_phonons_of_a_plain_output(tmp_path):
+    # A FREQCALC writes its MODES blocks into the OUTPUT itself; the phonons
+    # must be parsed from it even without any side DAT file
+    data = tmp_path / "freqcalc"
+    data.mkdir()
+    modes = (
+        "    MODES         EIGV          FREQUENCIES     IRREP  IR   INTENS    RAMAN\n"
+        "             (HARTREE**2)   (CM**-1)     (THZ)             (KM/MOL)\n"
+        "    1-   1   -0.3484E-22      0.0000    0.0000  (Au )   A (     0.00)   I\n"
+        "    2-   3   -0.2974E-22     -5.0000   -0.1500  (E1u)   A (     0.00)   I\n"
+        "    4-   5    0.6082E-06    171.1565    5.1311  (E2g)   I (     0.00)   A\n"
+        "    6-   6    0.2523E-05    348.6116   10.4511  (Bg )   I (     0.00)   I\n"
+    )
+    text = (CRYSTAL / "scf_OUTPUT").read_text()
+    (data / "OUTPUT").write_text(text + modes)
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(tmp_path), "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    row = next(r for r in rows if r["engine"] == "crystal")
+    assert row["has_phonons"] is True
+    assert row["phonon_modes_count"] == 6
+    assert row["phonon_n_imag"] == 2
+    csv_files = list(output.glob("phonon_summary_*.csv"))
+    assert csv_files
+    assert csv_files[0].read_text().count("\n") == 7
 
 
 def test_report_reads_a_single_calculation_folder(tmp_path):
@@ -398,6 +472,26 @@ def test_skip_errors_clears_the_csv_but_keeps_the_diagnostics(tmp_path):
     report = next(output.glob("report_crystal_*.txt")).read_text()
     assert "Geometry relaxation did not converge" in report
     assert str(incomplete / "OUTPUT") in report
+
+
+def test_skip_errors_drops_rows_with_unknown_status(tmp_path):
+    # A properties row with an undetermined result is not a confirmed success
+    data = tmp_path / "calculations"
+    prop = data / "prop"
+    prop.mkdir(parents=True)
+    shutil.copy(CRYSTAL / "combined_prop_OUTPUT_prop", prop / "OUTPUT_prop")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--output-dir", str(output), "--skip-errors"],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    assert rows and rows[0]["exit_status"] is None
+    csv_files = list(output.glob("summary_*.csv"))
+    assert not csv_files
 
 
 def test_report_lists_broken_fleur_xml_as_failed(tmp_path):

@@ -53,6 +53,10 @@ def parse_qpoints(path: Path) -> dict | None:
         return None
     values = np.array(frequencies)
     determinant = abs(np.linalg.det(reciprocal))
+    primitive_lattice = None
+    if determinant > 0:
+        # Real-space primitive cell of the Phonopy run, up to orientation
+        primitive_lattice = np.linalg.inv(reciprocal).T
     return {
         "source_file": str(path),
         "has_phonons": True,
@@ -64,6 +68,7 @@ def parse_qpoints(path: Path) -> dict | None:
         "phonon_freq_std": float(values.std()),
         "details": details,
         "primitive_volume": 1.0 / determinant if determinant > 0 else None,
+        "primitive_lattice": primitive_lattice.tolist() if primitive_lattice is not None else None,
     }
 
 
@@ -143,6 +148,26 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
     return max(pool, key=lambda row: row.get("calc_date") or ""), None
 
 
+def geometry_matches(row: dict, primitive_lattice: list | None) -> bool:
+    """Whether the cell of a calculation has the same SHAPE as the Phonopy
+    primitive cell: equal b/a and c/a ratios (1%) and angles (0.5 deg).
+    A volume match alone is not a geometry match."""
+    if not primitive_lattice:
+        return False
+    try:
+        from ase.geometry import cell_to_cellpar
+
+        prim = cell_to_cellpar(np.array(primitive_lattice, dtype=float))
+        have = np.array([float(row[key]) for key in ("a", "b", "c", "alpha", "beta", "gamma")])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if have[0] <= 0 or prim[0] <= 0:
+        return False
+    ratios_match = np.allclose(prim[1:3] / prim[0], have[1:3] / have[0], rtol=0.01)
+    angles_match = np.allclose(prim[3:6], have[3:6], atol=0.5)
+    return bool(ratios_match and angles_match)
+
+
 def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
     """Build the summary row of a ``qpoints.yaml`` file, identified by a calculation when possible."""
     row = {
@@ -161,17 +186,21 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
     calculation, message = find_calculation(candidates, parsed["primitive_volume"])
     if calculation is None:
         row["exit_message"] = message
-    row.update({key: parsed[key] for key in parsed if key != "details"})
+    row.update({key: parsed[key] for key in parsed if key not in ("details", "primitive_lattice")})
     for key in ("engine", "chemical_formula"):
         row[key] = calculation.get(key) if calculation else None
     row["linked_output_path"] = calculation["output_path"] if calculation else None
-    # The binding rests on the primitive cell volume and the formula. It is
-    # confirmed when the matched calculation is the optimization itself (its
-    # own geometry matched the Phonopy primitive cell); a match through an
-    # SCF-only pool leaves the link to an optimization unconfirmed.
-    row["optimise_link_confirmed"] = (
-        calculation.get("calc_type") == "optimise" if calculation else None
-    )
+    # The binding rests on the primitive cell volume and the formula, which
+    # stays a presumed attribution. It is confirmed only when the matched
+    # calculation is the optimization itself AND its cell shape matches the
+    # Phonopy primitive cell (a geometry check, not just the volume).
+    if calculation is None:
+        row["optimise_link_confirmed"] = None
+    else:
+        row["optimise_link_confirmed"] = (
+            calculation.get("calc_type") == "optimise"
+            and geometry_matches(calculation, parsed["primitive_lattice"])
+        )
     if calculation is not None:
         row["details"] = parsed["details"]
     return row
