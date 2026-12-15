@@ -154,10 +154,31 @@ def test_optimise_link_confidence(tmp_path):
     # stays unconfirmed
     row = qpoints_summary(yaml_path, [scf])
     assert row["optimise_link_confirmed"] is False
+    assert row["geometry_matched"] is True
 
     row = qpoints_summary(yaml_path, [])
     assert row["optimise_link_confirmed"] is None
+    assert row["geometry_matched"] is None
     assert row["exit_status"] == 0
+
+
+def test_supercell_relaxation_without_confirmed_status_is_not_confirmed(tmp_path):
+    # A 2x-edges cell has the same shape and an 8x volume: the shape matches,
+    # but an optimization without a confirmed success cannot confirm the link
+    stretched = silicon_cell() * 2
+    optimise = {
+        **silicon_row(stretched),
+        "calc_type": "optimise",
+        "exit_status": None,
+        "output_path": "r",
+    }
+    yaml_path = tmp_path / "qpoints.yaml"
+    yaml_path.write_text(qpoints_text(silicon_cell()))
+
+    row = qpoints_summary(yaml_path, [optimise])
+    assert row["linked_output_path"] == "r"
+    assert row["geometry_matched"] is True
+    assert row["optimise_link_confirmed"] is False
 
 
 def test_cross_engine_match_is_rejected(tmp_path):

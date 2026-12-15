@@ -191,15 +191,19 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         row[key] = calculation.get(key) if calculation else None
     row["linked_output_path"] = calculation["output_path"] if calculation else None
     # The binding rests on the primitive cell volume and the formula, which
-    # stays a presumed attribution. It is confirmed only when the matched
-    # calculation is the optimization itself AND its cell shape matches the
-    # Phonopy primitive cell (a geometry check, not just the volume).
+    # stays a presumed attribution. geometry_matched reports the cell shape
+    # check separately; the link to an optimization is confirmed only when
+    # the matched optimization itself finished successfully (exit_status 0)
+    # and its cell shape matches the Phonopy primitive cell.
     if calculation is None:
+        row["geometry_matched"] = None
         row["optimise_link_confirmed"] = None
     else:
-        row["optimise_link_confirmed"] = (
+        row["geometry_matched"] = geometry_matches(calculation, parsed["primitive_lattice"])
+        row["optimise_link_confirmed"] = bool(
             calculation.get("calc_type") == "optimise"
-            and geometry_matches(calculation, parsed["primitive_lattice"])
+            and calculation.get("exit_status") == 0
+            and row["geometry_matched"]
         )
     if calculation is not None:
         row["details"] = parsed["details"]
@@ -212,7 +216,8 @@ def append_details(row: dict, phonon_store: list[dict]) -> None:
         phonon_store.append({
             "engine": row["engine"],
             "chemical_formula": row["chemical_formula"],
-            "output_path": row["source_file"],
+            "output_path": row["output_path"],
+            "source_file": row.get("source_file"),
             "q_point": detail["q_point"],
             "branch_index": detail["branch_index"],
             "frequency_thz": detail["frequency_thz"],

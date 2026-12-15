@@ -1,8 +1,11 @@
 import json
+import re
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from dft_organizer.cli.report_cli import cli
@@ -324,16 +327,7 @@ def test_report_keeps_phonons_of_a_plain_output(tmp_path):
     # must be parsed from it even without any side DAT file
     data = tmp_path / "freqcalc"
     data.mkdir()
-    modes = (
-        "    MODES         EIGV          FREQUENCIES     IRREP  IR   INTENS    RAMAN\n"
-        "             (HARTREE**2)   (CM**-1)     (THZ)             (KM/MOL)\n"
-        "    1-   1   -0.3484E-22      0.0000    0.0000  (Au )   A (     0.00)   I\n"
-        "    2-   3   -0.2974E-22     -5.0000   -0.1500  (E1u)   A (     0.00)   I\n"
-        "    4-   5    0.6082E-06    171.1565    5.1311  (E2g)   I (     0.00)   A\n"
-        "    6-   6    0.2523E-05    348.6116   10.4511  (Bg )   I (     0.00)   I\n"
-    )
-    text = (CRYSTAL / "scf_OUTPUT").read_text()
-    (data / "OUTPUT").write_text(text + modes)
+    shutil.copy(CRYSTAL / "forces_freqcalc_OUTPUT", data / "OUTPUT")
     output = tmp_path / "reports"
 
     result = CliRunner().invoke(
@@ -345,10 +339,11 @@ def test_report_keeps_phonons_of_a_plain_output(tmp_path):
     row = next(r for r in rows if r["engine"] == "crystal")
     assert row["has_phonons"] is True
     assert row["phonon_modes_count"] == 6
-    assert row["phonon_n_imag"] == 2
+    assert row["exit_status"] == 0
+    # 4 k-points x 6 branches of the Ti fixture
     csv_files = list(output.glob("phonon_summary_*.csv"))
     assert csv_files
-    assert csv_files[0].read_text().count("\n") == 7
+    assert csv_files[0].read_text().count("\n") == 25
 
 
 def test_report_reads_a_single_calculation_folder(tmp_path):
@@ -492,6 +487,194 @@ def test_skip_errors_drops_rows_with_unknown_status(tmp_path):
     assert rows and rows[0]["exit_status"] is None
     csv_files = list(output.glob("summary_*.csv"))
     assert not csv_files
+
+
+def fleur_cell(tmp_path: Path) -> np.ndarray:
+    from ase.io import read
+
+    atoms = read(FLEUR / "out.xml", format="fleur-outxml")
+    return atoms.cell.array
+
+
+def test_calc_type_filter_works_for_fleur(tmp_path):
+    # The fleur branch must filter on summary["calc_type"]: the local
+    # variable belongs to the crystal branch
+    data = tmp_path / "calculations"
+    fleur_dir = data / "fleur_run"
+    fleur_dir.mkdir(parents=True)
+    shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--engine", "fleur", "--calc-type", "scf", "--output-dir", str(tmp_path / "r1")],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    rows = read_json_rows(tmp_path / "r1")
+    assert [row["calc_type"] for row in rows] == ["scf"]
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--engine", "fleur", "--calc-type", "phonon", "--output-dir", str(tmp_path / "r2")],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    # no rows survive the phonon filter: no summary is written
+    assert not list((tmp_path / "r2").glob("summary_*.json"))
+
+
+def test_calc_type_filter_works_in_a_mixed_tree(tmp_path):
+    # The result must not depend on the walk order across engines
+    data = tmp_path / "calculations"
+    crystal_dir = data / "z_crystal"
+    fleur_dir = data / "a_fleur"
+    for target in (crystal_dir, fleur_dir):
+        target.mkdir(parents=True)
+    shutil.copy(CRYSTAL / "optimise_converged_OUTPUT", crystal_dir / "OUTPUT")
+    shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--engine", "fleur", "--calc-type", "scf", "--output-dir", str(output)],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    rows = read_json_rows(output)
+    assert rows and all(row["engine"] == "fleur" and row["calc_type"] == "scf" for row in rows)
+
+
+def test_phonon_table_follows_the_date_filter(tmp_path):
+    data = tmp_path / "calculations"
+    freqcalc = data / "freqcalc"
+    freqcalc.mkdir(parents=True)
+    shutil.copy(CRYSTAL / "forces_freqcalc_OUTPUT", freqcalc / "OUTPUT")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--from-date", "2026-01-01", "--output-dir", str(output)],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    assert rows and rows[0]["has_phonons"] is True
+    csv_files = list(output.glob("phonon_summary_*.csv"))
+    assert csv_files and csv_files[0].read_text().count("\n") == 25
+
+
+def test_skip_errors_drops_the_frequencies_of_failed_rows(tmp_path):
+    # A FREQCALC truncated after its first MODES block: the row reports a
+    # failure and carries 6 frequencies - both leave the report together
+    data = tmp_path / "calculations"
+    freqcalc = data / "partial_freqcalc"
+    freqcalc.mkdir(parents=True)
+    text = (CRYSTAL / "forces_freqcalc_OUTPUT").read_text()
+    headers = list(re.finditer(r"MODES\s+EIGV\s+FREQUENCIES", text))
+    assert len(headers) >= 2
+    (freqcalc / "OUTPUT").write_text(text[: headers[1].start()])
+
+    # The default run keeps the failed row and its 6 frequencies
+    default_output = tmp_path / "default"
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--output-dir", str(default_output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    rows = read_json_rows(default_output)
+    assert rows[0]["exit_status"] == 1
+    assert rows[0]["has_phonons"] is True
+
+    # With --skip-errors the row and its frequencies leave together
+    output = tmp_path / "reports"
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--skip-errors", "--output-dir", str(output)],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    assert read_json_rows(output)  # the JSON keeps the failed row
+    csv_files = list(output.glob("summary_*.csv"))
+    assert not csv_files  # nothing survived the CSV filters
+    assert not list(output.glob("phonon_summary_*.csv"))
+
+
+def test_empty_freq_dat_is_not_a_result(tmp_path):
+    data = tmp_path / "calculations"
+    freqcalc = data / "freqcalc"
+    freqcalc.mkdir(parents=True)
+    shutil.copy(CRYSTAL / "scf_OUTPUT", freqcalc / "OUTPUT")
+    (freqcalc / "FREQ.DAT").write_text("")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    row = next(r for r in rows if r["engine"] == "crystal")
+    assert row["calc_type"] == "phonon"
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == "Frequency calculation produced no frequency block"
+    assert row["has_phonons"] is False
+
+
+def test_out_error_order_decides(tmp_path):
+    out_xml = tmp_path / "out.xml"
+    shutil.copy(FLEUR / "out.xml", out_xml)
+
+    (tmp_path / "out.error").write_text("Run finished successfully\nMPI_ABORT was invoked on rank 40\n")
+    row = parse_fleur_output(out_xml)
+    assert row["exit_status"] == 1
+    assert row["program_finished"] is False
+
+    (tmp_path / "out.error").write_text("MPI_ABORT was invoked on rank 40\nRun finished successfully\n")
+    row = parse_fleur_output(out_xml)
+    assert row["exit_status"] == 0
+    assert row["program_finished"] is True
+
+
+def test_text_output_respects_out_error(tmp_path):
+    out = tmp_path / "out"
+    out.write_text(
+        "---->    total energy=   -100.5000000000 htr\n"
+        "Total execution time: 844sec\n"
+    )
+    (tmp_path / "out.error").write_text("MPI_ABORT was invoked on rank 40\n")
+
+    row = parse_fleur_output(out)
+    assert row["program_finished"] is False
+    assert row["exit_status"] == 1
+    assert "MPI_ABORT was invoked" in row["exit_message"]
+
+
+def test_qpoints_consider_candidates_of_every_engine(tmp_path):
+    # With --engine abacus the FLEUR candidate is still registered, so the
+    # q-points bind to it instead of staying unattributed
+    data = tmp_path / "calculations"
+    fleur_dir = data / "fleur_run"
+    phonopy_dir = data / "PhonopyCalculation"
+    fleur_dir.mkdir(parents=True)
+    phonopy_dir.mkdir(parents=True)
+    shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
+    cell = fleur_cell(tmp_path)
+    reciprocal = np.linalg.inv(cell).T
+    (phonopy_dir / "qpoints.yaml").write_text(yaml.safe_dump({
+        "nqpoint": 1,
+        "natom": 4,
+        "reciprocal_lattice": reciprocal.tolist(),
+        "phonon": [{"q-position": [0, 0, 0], "band": [{"#": i, "frequency": 5.0} for i in range(1, 19)]}],
+    }))
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli,
+        ["--path", str(data), "--engine", "abacus", "--output-dir", str(output)],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = read_json_rows(output)
+    phonon = next(row for row in rows if row["calc_type"] == "phonon")
+    assert phonon["engine"] == "fleur"
+    assert phonon["chemical_formula"] == "Cu2O"
+    assert phonon["optimise_link_confirmed"] is False
+    assert phonon["geometry_matched"] is True
 
 
 def test_report_lists_broken_fleur_xml_as_failed(tmp_path):

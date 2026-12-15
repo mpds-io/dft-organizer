@@ -8,7 +8,7 @@ from ase.geometry import cell_to_cellpar
 
 from dft_organizer.ase_utils import get_formula
 from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
-from dft_organizer.crystal_parser.properties.phonon import parse_phonon_from_output
+from dft_organizer.crystal_parser.properties.phonon import parse_phonon_from_output, parse_phonon_output
 
 _TRANSPORT_FILES = {"SEEBECK.DAT", "SIGMA.DAT", "KAPPA.DAT", "TDF.DAT", "SIGMAS.DAT"}
 
@@ -160,6 +160,22 @@ def _freq_block_in_text(text: str) -> bool:
         return False
 
 
+def _phonon_dat_has_data(path: Path) -> bool:
+    """A DAT file counts as a result only when it actually holds frequencies."""
+    try:
+        parsed = parse_phonon_output(path)
+    except Exception:
+        return False
+    return bool(parsed and parsed.get("details"))
+
+
+def _side_file_has_data(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def _crystal_result_ready(
     calc_dir: Path,
     subtype: str,
@@ -190,16 +206,17 @@ def _crystal_result_ready(
                 break
         return present, "No transport data in SEEBECK.DAT"
     if subtype == "electron":
-        present = (calc_dir / "BAND.DAT").is_file() or (calc_dir / "DOSS.DAT").is_file()
+        present = _side_file_has_data(calc_dir / "BAND.DAT") or _side_file_has_data(calc_dir / "DOSS.DAT")
         return present, "No band data (BAND.DAT/DOSS.DAT)"
     if subtype == "elastic":
-        present = (calc_dir / "ELASTIC.DAT").is_file()
+        present = _side_file_has_data(calc_dir / "ELASTIC.DAT")
         return present, "No elastic constants data (ELASTIC.DAT)"
     if subtype == "phonon":
-        present = (
-            (calc_dir / "PHONON.DAT").is_file()
-            or (calc_dir / "FREQ.DAT").is_file()
-            or _freq_block_in_text(text)
+        # An empty or unreadable DAT is not a result: the file must hold
+        # frequencies, or the OUTPUT must carry MODES blocks
+        present = _freq_block_in_text(text) or (
+            _phonon_dat_has_data(calc_dir / "PHONON.DAT")
+            or _phonon_dat_has_data(calc_dir / "FREQ.DAT")
         )
         return present, "Frequency calculation produced no frequency block"
     if prop_stage:

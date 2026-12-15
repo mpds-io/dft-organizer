@@ -297,7 +297,10 @@ def _enrich_summary_with_phonons(
             "uuid": uuid,
             "engine": engine,
             "chemical_formula": formula,
-            "output_path": parsed.get("source_file"),
+            # bind the frequency to the calculation row; source_file keeps
+            # the provenance (the DAT file or None for OUTPUT text)
+            "output_path": summary.get("output_path"),
+            "source_file": parsed.get("source_file"),
             "q_point": d.get("q_point"),
             "branch_index": d.get("branch_index"),
             "frequency_thz": d.get("frequency_thz"),
@@ -374,8 +377,6 @@ def scan_calculations(
         engine = detect_engine(filenames, current_dir)
 
         if engine == "crystal" and ("OUTPUT" in filenames or "OUTPUT_prop" in filenames):
-            if engine_type and engine_type != "crystal":
-                continue
             # A directory can hold two stages: the SCF OUTPUT and the OUTPUT_prop
             # of the separate properties run. Side DAT files belong to the stage
             # that created them.
@@ -414,6 +415,10 @@ def scan_calculations(
                 uuid = extract_uuid_from_path(output_path, root_path)
                 summary["uuid"] = uuid
                 register_calculation(calculations, summary, current_dir)
+                # Candidates of every engine are registered before the engine
+                # filter, so a q-points file never sees a half of the group
+                if engine_type and engine_type != "crystal":
+                    continue
                 if calculation_type != "all" and calc_type != calculation_type:
                     continue
                 summary_store.append(summary)
@@ -432,8 +437,6 @@ def scan_calculations(
                     print(get_table_string(summary))
 
         elif engine == "fleur" and ("out" in filenames or "out.xml" in filenames):
-            if engine_type and engine_type != "fleur":
-                continue
             output_path = current_dir / ("out.xml" if "out.xml" in filenames else "out")
             summary = parse_fleur_output(output_path)
             summary.setdefault("temperature_k", 0.0)
@@ -450,7 +453,9 @@ def scan_calculations(
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
-            if calculation_type != "all" and calc_type != calculation_type:
+            if engine_type and engine_type != "fleur":
+                continue
+            if calculation_type != "all" and summary["calc_type"] != calculation_type:
                 continue
             summary_store.append(summary)
             _enrich_summary_with_phonons(summary, current_dir, phonon_store, engine="fleur")
@@ -589,6 +594,14 @@ def save_reports(
             dropped = before - len(csv_store)
             if dropped:
                 print(f"Skip errors: dropped {dropped} failed rows from the CSV (kept in JSON and error reports)")
+        # The frequency table follows the CSV rows: frequencies of dropped
+        # calculations leave the table together with their summary row
+        if phonon_store and csv_store is not None:
+            csv_paths = {s.get("output_path") for s in csv_store if s.get("output_path")}
+            phonon_store = [
+                d for d in phonon_store
+                if d.get("output_path") in csv_paths or (d.get("uuid") and d.get("uuid") in {s.get("uuid") for s in csv_store if s.get("uuid")})
+            ]
 
         if not csv_store:
             print("No rows passed the strict filter; CSV not written.")
@@ -822,13 +835,13 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
             s for s in summary_store
             if s.get("calc_date") and datetime.strptime(s["calc_date"], "%Y-%m-%d %H:%M:%S") >= cutoff
         ]
-        # Phonopy frequencies live in their own table; keep only the entries of
+        # The frequency table follows the summary: keep the details bound to
         # the rows that survived the date filter
-        phonopy_paths = {s["output_path"] for s in summary_store if s.get("source") == "phonopy"}
+        kept_paths = {s["output_path"] for s in summary_store if s.get("output_path")}
         uuids = {s.get("uuid") for s in summary_store if s.get("uuid")}
         phonon_store = [
             d for d in phonon_store
-            if d.get("output_path") in phonopy_paths or (d.get("uuid") and d["uuid"] in uuids)
+            if d.get("output_path") in kept_paths or (d.get("uuid") and d["uuid"] in uuids)
         ]
         # The engine error reports honor the same date filter
         kept_ids = {id(s) for s in summary_store}

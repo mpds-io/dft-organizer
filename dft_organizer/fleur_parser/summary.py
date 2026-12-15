@@ -67,15 +67,6 @@ def _out_xml_complete(filename: Path) -> bool | None:
     return root.tag == "fleurOutput"
 
 
-def _out_error_success(filename: Path) -> bool:
-    """True when the neighboring ``out.error`` reports a normal completion."""
-    try:
-        text = (filename.parent / "out.error").read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
-    return _OUT_ERROR_SUCCESS in text
-
-
 def _completion_marker(filename: Path) -> bool:
     """The ``endDateAndTime`` element is written when FLEUR finishes normally."""
     try:
@@ -85,19 +76,26 @@ def _completion_marker(filename: Path) -> bool:
     return "<endDateAndTime" in text
 
 
-def _out_error_fatal(filename: Path) -> str | None:
-    """First fatal marker of a neighboring ``out.error``; the file holds
-    warnings even for successful runs, so a success marker wins."""
+def _out_error_terminal_state(filename: Path) -> tuple[str | None, str | None]:
+    """``('success'|'fatal', marker)`` of the LAST terminal event in the
+    neighboring ``out.error``, by position: the file holds warnings and
+    intermediate messages even for successful runs, and a fatal error after
+    a success marker still terminates the run abnormally. ``(None, None)``
+    when the file is absent or carries no terminal message."""
     try:
         text = (filename.parent / "out.error").read_text(encoding="utf-8", errors="ignore")
     except OSError:
-        return None
-    if _OUT_ERROR_SUCCESS in text:
-        return None
+        return None, None
+    events: list[tuple[int, str, str | None]] = []
+    for match in re.finditer(re.escape(_OUT_ERROR_SUCCESS), text):
+        events.append((match.end(), "success", None))
     for marker in _FATAL_MARKERS:
-        if marker in text:
-            return marker
-    return None
+        for match in re.finditer(re.escape(marker), text):
+            events.append((match.end(), "fatal", marker))
+    if not events:
+        return None, None
+    events.sort(key=lambda event: event[0])
+    return events[-1][1], events[-1][2]
 
 
 _ITERATION_TAG = re.compile(r"<iteration\b[^>]*>")
@@ -251,15 +249,15 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     # File-derived status: the XML completeness, the neighboring out.error
     # and the presence of the final energy decide between 0, 1 and unknown
     complete = _out_xml_complete(filename)
-    fatal = _out_error_fatal(filename)
-    finished = _completion_marker(filename) or _out_error_success(filename)
-    results["program_finished"] = complete is True and fatal is None and finished
+    terminal_kind, terminal_marker = _out_error_terminal_state(filename)
+    finished = _completion_marker(filename) or terminal_kind == "success"
+    results["program_finished"] = complete is True and terminal_kind != "fatal" and finished
     if complete is False:
         results["exit_status"] = 1
         results["exit_message"] = "FLEUR out.xml is truncated; results may be incomplete"
-    elif fatal is not None:
+    elif terminal_kind == "fatal":
         results["exit_status"] = 1
-        results["exit_message"] = f"FLEUR did not finish successfully ({fatal} in out.error)"
+        results["exit_message"] = f"FLEUR did not finish successfully ({terminal_marker} in out.error)"
     elif not finished:
         results["exit_status"] = 1
         results["exit_message"] = (
@@ -366,10 +364,14 @@ def parse_fleur_output(filename: Path) -> dict:
     if "total_energy" not in results:
         results["total_energy"] = float("nan")
     results["fermi_energy"] = float("nan")
-    results["program_finished"] = bool(time_match)
+    terminal_kind, terminal_marker = _out_error_terminal_state(filename)
+    results["program_finished"] = bool(time_match) and terminal_kind != "fatal"
     results["scf_residual"] = None
     results["scf_converged"] = None
-    if energy is None:
+    if terminal_kind == "fatal":
+        results["exit_status"] = 1
+        results["exit_message"] = f"FLEUR did not finish successfully ({terminal_marker} in out.error)"
+    elif energy is None:
         results["exit_status"] = 1
         results["exit_message"] = (
             "Text FLEUR output does not contain the final energy; parse out.xml instead"
