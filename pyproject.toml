@@ -12,6 +12,7 @@ dependencies = [
     "pycrystal",
     "pg8000",
     "numpy",
+    "scipy",
     "ase",
     "spglib>=2.5",
     "PyYAML",

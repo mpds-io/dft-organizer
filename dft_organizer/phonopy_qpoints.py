@@ -14,7 +14,11 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+import spglib
 import yaml
+from ase import Atoms
+from ase.geometry import get_distances
+from scipy.optimize import linear_sum_assignment
 
 from dft_organizer.crystal_parser.properties.phonon import IMAG_THRESHOLD_THZ
 
@@ -118,14 +122,14 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
         if volume is None or volume <= 0:
             continue
         ratio = volume / primitive_volume
-        if abs(ratio - round(ratio)) <= VOLUME_TOLERANCE * ratio:
+        if round(ratio) >= 1 and abs(ratio - round(ratio)) <= VOLUME_TOLERANCE * ratio:
             compatible.append(row)
     if not compatible:
         return None, "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
     successful_relaxations = [
         row
         for row in compatible
-        if row.get("calc_type") == "optimise" and row.get("exit_status") in (None, 0)
+        if row.get("calc_type") == "optimise" and row.get("exit_status") == 0
     ]
     failed_relaxations = [
         row
@@ -145,7 +149,7 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
     pool = [row for row in successful if row.get("calc_type") == "optimise"] or successful
     if len({(row.get("chemical_formula"), row.get("engine")) for row in pool}) > 1:
         return None, "Different calculations match the Phonopy primitive cell"
-    return max(pool, key=lambda row: row.get("calc_date") or ""), None
+    return max(pool, key=lambda row: (row.get("exit_status") == 0, row.get("calc_date") or "")), None
 
 
 def geometry_matches(row: dict, primitive_lattice: list | None) -> bool:
@@ -166,6 +170,80 @@ def geometry_matches(row: dict, primitive_lattice: list | None) -> bool:
     ratios_match = np.allclose(prim[1:3] / prim[0], have[1:3] / have[0], rtol=0.01)
     angles_match = np.allclose(prim[3:6], have[3:6], atol=0.5)
     return bool(ratios_match and angles_match)
+
+
+def _primitive_structure(atoms: Atoms) -> Atoms | None:
+    # Keep any residual distortion when reducing a conventional cell.
+    cell = spglib.standardize_cell(
+        (atoms.cell, atoms.get_scaled_positions(), atoms.numbers),
+        to_primitive=True,
+        no_idealize=True,
+    )
+    if cell is None:
+        return None
+    lattice, sites, numbers = cell
+    return Atoms(numbers=numbers, scaled_positions=sites, cell=lattice, pbc=True)
+
+
+def _same_primitive_structure(reference: Atoms, relaxed: Atoms) -> bool:
+    """Compare sites in the same primitive basis, allowing a common origin shift."""
+    if not np.array_equal(np.sort(reference.numbers), np.sort(relaxed.numbers)):
+        return False
+    expected = reference.cell.cellpar()
+    actual = relaxed.cell.cellpar()
+    if not np.allclose(expected[:3], actual[:3], rtol=0.001, atol=0):
+        return False
+    if not np.allclose(expected[3:], actual[3:], rtol=0, atol=0.1):
+        return False
+
+    reference_positions = reference.get_scaled_positions() @ relaxed.cell
+    species_mismatch = reference.numbers[:, None] != relaxed.numbers
+    for origin in relaxed.positions[~species_mismatch[0]]:
+        translated = reference_positions + origin - reference_positions[0]
+        _, distances = get_distances(translated, relaxed.positions, cell=relaxed.cell, pbc=True)
+        incompatible = species_mismatch | ~(distances <= 0.005)
+        rows, columns = linear_sum_assignment(incompatible)
+        if not incompatible[rows, columns].any():
+            return True
+    return False
+
+
+def _relaxed_structure_matches(
+    qpoints_path: Path, calculation: dict, primitive_lattice: list | None
+) -> bool:
+    """Verify the optimized structure against the archived Phonopy primitive."""
+    if primitive_lattice is None or any(
+        calculation.get(key) is None for key in ("cell", "positions", "numbers")
+    ):
+        return False
+    try:
+        structure_file = qpoints_path.with_name("phonopy.yaml")
+        primitive = yaml.safe_load(structure_file.read_text(encoding="utf-8"))["primitive_cell"]
+        lattice = np.asarray(primitive["lattice"], dtype=float)
+        if lattice.shape != (3, 3) or not np.allclose(lattice, primitive_lattice, atol=1e-5):
+            return False
+        sites = primitive["points"]
+        reference = Atoms(
+            symbols=[site["symbol"] for site in sites],
+            scaled_positions=[site["coordinates"] for site in sites],
+            cell=lattice,
+            pbc=True,
+        )
+        relaxed = Atoms(
+            numbers=calculation["numbers"],
+            positions=calculation["positions"],
+            cell=calculation["cell"],
+            pbc=True,
+        )
+        if not len(reference) or not len(relaxed):
+            return False
+        reference = _primitive_structure(reference)
+        relaxed = _primitive_structure(relaxed)
+        if reference is None or relaxed is None:
+            return False
+        return _same_primitive_structure(reference, relaxed)
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, yaml.YAMLError):
+        return False
 
 
 def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
@@ -190,11 +268,6 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
     for key in ("engine", "chemical_formula"):
         row[key] = calculation.get(key) if calculation else None
     row["linked_output_path"] = calculation["output_path"] if calculation else None
-    # The binding rests on the primitive cell volume and the formula, which
-    # stays a presumed attribution. geometry_matched reports the cell shape
-    # check separately; the link to an optimization is confirmed only when
-    # the matched optimization itself finished successfully (exit_status 0)
-    # and its cell shape matches the Phonopy primitive cell.
     if calculation is None:
         row["geometry_matched"] = None
         row["optimise_link_confirmed"] = None
@@ -203,7 +276,7 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         row["optimise_link_confirmed"] = bool(
             calculation.get("calc_type") == "optimise"
             and calculation.get("exit_status") == 0
-            and row["geometry_matched"]
+            and _relaxed_structure_matches(path, calculation, parsed["primitive_lattice"])
         )
     if calculation is not None:
         row["details"] = parsed["details"]

@@ -8,7 +8,7 @@ from ase.geometry import cell_to_cellpar
 
 from dft_organizer.ase_utils import get_formula
 from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
-from dft_organizer.crystal_parser.properties.phonon import parse_phonon_from_output, parse_phonon_output
+from dft_organizer.crystal_parser.properties.phonon import parse_crystal_phonons
 
 _TRANSPORT_FILES = {"SEEBECK.DAT", "SIGMA.DAT", "KAPPA.DAT", "TDF.DAT", "SIGMAS.DAT"}
 
@@ -153,22 +153,6 @@ def _forces_from_text(text: str) -> list[list[float]] | None:
     return forces or None
 
 
-def _freq_block_in_text(text: str) -> bool:
-    try:
-        return parse_phonon_from_output(text) is not None
-    except Exception:
-        return False
-
-
-def _phonon_dat_has_data(path: Path) -> bool:
-    """A DAT file counts as a result only when it actually holds frequencies."""
-    try:
-        parsed = parse_phonon_output(path)
-    except Exception:
-        return False
-    return bool(parsed and parsed.get("details"))
-
-
 def _side_file_has_data(path: Path) -> bool:
     try:
         return path.is_file() and path.stat().st_size > 0
@@ -177,13 +161,14 @@ def _side_file_has_data(path: Path) -> bool:
 
 
 def _crystal_result_ready(
-    calc_dir: Path,
+    output_path: Path,
     subtype: str,
     optgeom: bool,
     ion_converged,
     energy,
     text: str,
     prop_stage: bool = False,
+    allow_side_files: bool = True,
 ) -> tuple[bool | None, str]:
     """Whether the required result of the run is present, and why it is not.
 
@@ -191,6 +176,7 @@ def _crystal_result_ready(
     properties-only OUTPUT): the SCF energy is not its result, and a generic
     properties run without side files has no defined result to confirm.
     """
+    calc_dir = output_path.parent
     if optgeom:
         return ion_converged is True, "Geometry relaxation did not converge"
     if subtype == "transport":
@@ -212,12 +198,9 @@ def _crystal_result_ready(
         present = _side_file_has_data(calc_dir / "ELASTIC.DAT")
         return present, "No elastic constants data (ELASTIC.DAT)"
     if subtype == "phonon":
-        # An empty or unreadable DAT is not a result: the file must hold
-        # frequencies, or the OUTPUT must carry MODES blocks
-        present = _freq_block_in_text(text) or (
-            _phonon_dat_has_data(calc_dir / "PHONON.DAT")
-            or _phonon_dat_has_data(calc_dir / "FREQ.DAT")
-        )
+        present = parse_crystal_phonons(
+            output_path, text=text, allow_side_files=allow_side_files
+        ) is not None
         return present, "Frequency calculation produced no frequency block"
     if prop_stage:
         return None, "No result file of a generic properties run"
@@ -353,7 +336,7 @@ def _parse_properties_only(path: Path) -> dict:
     results["program_finished"] = program_finished
     subtype = refine_crystal_properties_type(path.parent, path)
     result_ready, result_message = _crystal_result_ready(
-        path.parent, subtype, False, None, None, content, prop_stage=True
+        path, subtype, False, None, None, content, prop_stage=True
     )
 
     duration_match = re.search(r"TOTAL CPU TIME\s*=\s*([\d.]+)", content)
@@ -608,16 +591,18 @@ def parse_crystal_output(path: Path) -> dict:
     results["ionic_steps"] = len(ncycles) if optgeom else None
 
     prop_stage = path.name.upper() == "OUTPUT_PROP"
+    allow_side_files = prop_stage or not (path.parent / "OUTPUT_prop").is_file()
     subtype = refine_crystal_properties_type(
-        path.parent, path, allow_side_files=not (path.parent / "OUTPUT_prop").is_file()
+        path.parent, path, allow_side_files=allow_side_files
     )
     result_ready, result_message = _crystal_result_ready(
-        path.parent, subtype, optgeom, ion_converged, energy, text, prop_stage
+        path, subtype, optgeom, ion_converged, energy, text,
+        prop_stage=prop_stage, allow_side_files=allow_side_files,
     )
 
     # seebeck
     seebeck_file = path.parent / "SEEBECK.DAT"
-    if seebeck_file.exists():
+    if allow_side_files and seebeck_file.exists():
         try:
             avg_s, S_components, temperature, mu = parse_seebeck_first_line(str(seebeck_file))
             results["seebeck_coefficient_uvk"] = avg_s * 1e6
@@ -650,6 +635,10 @@ def parse_crystal_output(path: Path) -> dict:
             results["beta"] = round(float(beta), 2)
             results["gamma"] = round(float(gamma), 2)
             results["chemical_formula"] = get_formula(ase_obj, find_gcd=True)
+            if optgeom and ion_converged is True:
+                results["cell"] = ase_obj.cell.array.tolist()
+                results["positions"] = ase_obj.positions.tolist()
+                results["numbers"] = ase_obj.numbers.tolist()
             try:
                 import spglib
                 dataset = spglib.get_symmetry_dataset((
@@ -677,7 +666,7 @@ def parse_crystal_output(path: Path) -> dict:
 
     # Energy, Fermi level and forces keep their precision in the machine report
     summary = round_floats(results, 2)
-    for key in ("total_energy", "fermi_energy", "final_forces"):
+    for key in ("total_energy", "fermi_energy", "final_forces", "cell", "positions"):
         if results.get(key) is not None:
             summary[key] = results[key]
     return summary

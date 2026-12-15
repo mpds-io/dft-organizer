@@ -148,7 +148,8 @@ def test_optimise_link_confidence(tmp_path):
     scf = {**silicon_row(silicon_cell()), "calc_type": "scf", "exit_status": 0, "output_path": "b"}
 
     row = qpoints_summary(yaml_path, [optimise])
-    assert row["optimise_link_confirmed"] is True
+    assert row["optimise_link_confirmed"] is False
+    assert row["geometry_matched"] is True
 
     # matched through formula and volume only: the link to an optimization
     # stays unconfirmed
@@ -162,14 +163,13 @@ def test_optimise_link_confidence(tmp_path):
     assert row["exit_status"] == 0
 
 
-def test_supercell_relaxation_without_confirmed_status_is_not_confirmed(tmp_path):
-    # A 2x-edges cell has the same shape and an 8x volume: the shape matches,
-    # but an optimization without a confirmed success cannot confirm the link
+@pytest.mark.parametrize("exit_status", [0, None])
+def test_scaled_cell_stays_unconfirmed(tmp_path, exit_status):
     stretched = silicon_cell() * 2
     optimise = {
         **silicon_row(stretched),
         "calc_type": "optimise",
-        "exit_status": None,
+        "exit_status": exit_status,
         "output_path": "r",
     }
     yaml_path = tmp_path / "qpoints.yaml"
@@ -178,6 +178,42 @@ def test_supercell_relaxation_without_confirmed_status_is_not_confirmed(tmp_path
     row = qpoints_summary(yaml_path, [optimise])
     assert row["linked_output_path"] == "r"
     assert row["geometry_matched"] is True
+    assert row["optimise_link_confirmed"] is False
+
+
+@pytest.mark.parametrize(
+    "offset, scale, repeat, expected",
+    [(0.0, 1, 1, True), (0.0, 1, 2, True), (0.03, 1, 1, False), (0.0, 2, 1, False)],
+)
+def test_confirming_an_optimization_requires_matching_atomic_sites(
+    tmp_path, offset, scale, repeat, expected
+):
+    atoms = read_structure(FIXTURES / "abacus" / "relax_v310" / "STRU_ION_D")
+    cell = atoms.cell.array
+    sites = atoms.get_scaled_positions().tolist()
+    yaml_path = tmp_path / "qpoints.yaml"
+    yaml_path.write_text(qpoints_text(cell))
+    yaml_path.with_name("phonopy.yaml").write_text(yaml.safe_dump({
+        "primitive_cell": {
+            "lattice": cell.tolist(),
+            "points": [{"symbol": "Si", "coordinates": site} for site in sites],
+        },
+    }))
+    atoms.positions[1, 0] += offset
+    atoms.set_cell(atoms.cell * scale, scale_atoms=True)
+    atoms = atoms.repeat(repeat)
+    optimise = {
+        **silicon_row(atoms.cell.array),
+        "cell": atoms.cell.array.tolist(),
+        "positions": atoms.positions.tolist(),
+        "numbers": atoms.numbers.tolist(),
+        "calc_type": "optimise",
+    }
+
+    row = qpoints_summary(yaml_path, [optimise])
+    assert row["geometry_matched"] is True
+    assert row["optimise_link_confirmed"] is expected
+    row = qpoints_summary(yaml_path, [{**optimise, "exit_status": None}])
     assert row["optimise_link_confirmed"] is False
 
 

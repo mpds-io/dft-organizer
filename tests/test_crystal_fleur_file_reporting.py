@@ -1,4 +1,6 @@
+import csv
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -8,6 +10,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from dft_organizer.abacus_parser import read_structure
 from dft_organizer.cli.report_cli import cli
 from dft_organizer.crystal_parser.properties.phonon import parse_phonon_from_output
 from dft_organizer.crystal_parser.summary import parse_crystal_output
@@ -615,6 +618,56 @@ def test_empty_freq_dat_is_not_a_result(tmp_path):
     assert row["has_phonons"] is False
 
 
+def test_empty_phonon_dat_falls_back_to_usable_freq_dat(tmp_path):
+    data = tmp_path / "calculations"
+    data.mkdir()
+    shutil.copy(CRYSTAL / "combined_scf_OUTPUT", data / "OUTPUT")
+    (data / "PHONON.DAT").touch()
+    freq_file = data / "FREQ.DAT"
+    freq_file.write_text("100 200 300 400 500 600\n")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--skip-errors", "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    row, = read_json_rows(output)
+    assert row["exit_status"] == 0
+    assert row["has_phonons"] is True
+    with next(output.glob("phonon_summary_*.csv")).open() as stream:
+        frequencies = list(csv.DictReader(stream))
+    assert len(frequencies) == 6
+    assert {record["source_file"] for record in frequencies} == {str(freq_file)}
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [("--skip-errors",), ("--from-date", "2000-01-01")],
+)
+def test_phonon_filters_distinguish_stages_with_one_uuid(tmp_path, filters):
+    data = tmp_path / "calculations"
+    stage = data / "12" / "34" / "5678-1234-1234-1234-123456789abc"
+    stage.mkdir(parents=True)
+    text = (CRYSTAL / "forces_freqcalc_OUTPUT").read_text()
+    cutoff = text.index("NORMAL MODES NORMALIZED TO CLASSICAL AMPLITUDES")
+    output_file = stage / "OUTPUT"
+    output_file.write_text(text[:cutoff])
+    os.utime(output_file, (904000000, 904000000))
+    prop = stage / "OUTPUT_prop"
+    shutil.copy(CRYSTAL / "combined_prop_OUTPUT_prop", prop)
+    (stage / "FREQ.DAT").write_text("100 200 300 400 500 600\n")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--output-dir", str(output), *filters]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    with next(output.glob("summary_*.csv")).open() as stream:
+        assert [row["output_path"] for row in csv.DictReader(stream)] == [str(prop)]
+    with next(output.glob("phonon_summary_*.csv")).open() as stream:
+        assert [row["output_path"] for row in csv.DictReader(stream)] == [str(prop)] * 6
+
+
 def test_out_error_order_decides(tmp_path):
     out_xml = tmp_path / "out.xml"
     shutil.copy(FLEUR / "out.xml", out_xml)
@@ -644,9 +697,9 @@ def test_text_output_respects_out_error(tmp_path):
     assert "MPI_ABORT was invoked" in row["exit_message"]
 
 
-def test_qpoints_consider_candidates_of_every_engine(tmp_path):
-    # With --engine abacus the FLEUR candidate is still registered, so the
-    # q-points bind to it instead of staying unattributed
+@pytest.mark.parametrize("engine", ["abacus", "fleur", "crystal"])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_qpoints_are_attributed_before_the_engine_filter(tmp_path, engine, mixed):
     data = tmp_path / "calculations"
     fleur_dir = data / "fleur_run"
     phonopy_dir = data / "PhonopyCalculation"
@@ -654,6 +707,16 @@ def test_qpoints_consider_candidates_of_every_engine(tmp_path):
     phonopy_dir.mkdir(parents=True)
     shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
     cell = fleur_cell(tmp_path)
+    if mixed:
+        abacus_dir = data / "abacus_run"
+        abacus_dir.mkdir()
+        relax = DATA / "abacus" / "relax_v310"
+        structure_file = relax / "STRU_ION_D"
+        atoms = read_structure(structure_file)
+        scale = (abs(np.linalg.det(cell)) / atoms.get_volume()) ** (1 / 3)
+        structure = structure_file.read_text().replace("1.8897261255", str(1.8897261255 * scale))
+        (abacus_dir / structure_file.name).write_text(structure)
+        shutil.copy(relax / "running_cell-relax.log", abacus_dir)
     reciprocal = np.linalg.inv(cell).T
     (phonopy_dir / "qpoints.yaml").write_text(yaml.safe_dump({
         "nqpoint": 1,
@@ -665,16 +728,25 @@ def test_qpoints_consider_candidates_of_every_engine(tmp_path):
 
     result = CliRunner().invoke(
         cli,
-        ["--path", str(data), "--engine", "abacus", "--output-dir", str(output)],
+        ["--path", str(data), "--engine", engine, "--calc-type", "phonon", "--output-dir", str(output)],
     )
     assert result.exit_code == 0, (result.output, result.exception)
 
-    rows = read_json_rows(output)
-    phonon = next(row for row in rows if row["calc_type"] == "phonon")
-    assert phonon["engine"] == "fleur"
-    assert phonon["chemical_formula"] == "Cu2O"
-    assert phonon["optimise_link_confirmed"] is False
-    assert phonon["geometry_matched"] is True
+    if mixed:
+        phonon, = read_json_rows(output)
+        assert phonon["engine"] is None
+        assert "different engines" in phonon["exit_message"]
+        assert not list(output.glob("phonon_summary_*.csv"))
+    elif engine == "fleur":
+        phonon, = read_json_rows(output)
+        assert phonon["engine"] == "fleur"
+        assert phonon["chemical_formula"] == "Cu2O"
+        assert phonon["optimise_link_confirmed"] is False
+        assert phonon["geometry_matched"] is True
+        assert list(output.glob("phonon_summary_*.csv"))
+    else:
+        assert not list(output.glob("summary_*.json"))
+        assert not list(output.glob("phonon_summary_*.csv"))
 
 
 def test_report_lists_broken_fleur_xml_as_failed(tmp_path):

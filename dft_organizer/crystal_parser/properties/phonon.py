@@ -164,13 +164,7 @@ def parse_phonon_output(path: Path, engine: str = "crystal") -> dict | None:
     """
     path = Path(path)
     if path.is_dir():
-        candidate = path / "PHONON.DAT"
-        if candidate.is_file():
-            return _parse_phonon_dat(candidate)
-        candidate = path / "FREQ.DAT"
-        if candidate.is_file():
-            return _parse_freq_dat(candidate)
-        return None
+        return parse_phonon_output(path / "PHONON.DAT") or parse_phonon_output(path / "FREQ.DAT")
 
     if not path.is_file():
         return None
@@ -184,6 +178,22 @@ def parse_phonon_output(path: Path, engine: str = "crystal") -> dict | None:
     try:
         return _parse_phonon_dat(path)
     except Exception:
+        return None
+
+
+def parse_crystal_phonons(
+    output_path: Path, *, allow_side_files: bool = True, text: str | None = None
+) -> dict | None:
+    """Read the first usable phonon result belonging to this CRYSTAL stage."""
+    if allow_side_files:
+        parsed = parse_phonon_output(output_path.parent)
+        if parsed is not None:
+            return parsed
+    try:
+        if text is None:
+            text = output_path.read_text(encoding="utf-8", errors="ignore")
+        return parse_phonon_from_output(text)
+    except (OSError, ValueError):
         return None
 
 

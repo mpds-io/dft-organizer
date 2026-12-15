@@ -25,9 +25,8 @@ from dft_organizer.crystal_parser import (
     make_report as make_report_crystal,
     print_report as print_report_crystal,
     save_report as save_report_crystal,
-    parse_phonon_output as parse_phonon_output_crystal,
-    parse_phonon_from_output,
 )
+from dft_organizer.crystal_parser.properties.phonon import parse_crystal_phonons
 from dft_organizer.fleur_parser import (
     parse_fleur_output,
     make_report as make_report_fleur,
@@ -260,15 +259,9 @@ def _enrich_summary_with_phonons(
 
     try:
         if engine == "crystal":
-            parsed = parse_phonon_output_crystal(calc_dir) if allow_side_files else None
-            if not parsed:
-                output_path = summary.get("output_path")
-                if output_path:
-                    try:
-                        text = Path(output_path).read_text(encoding="utf-8", errors="ignore")
-                        parsed = parse_phonon_from_output(text)
-                    except Exception:
-                        parsed = None
+            parsed = parse_crystal_phonons(
+                Path(summary["output_path"]), allow_side_files=allow_side_files
+            )
         elif engine == "fleur":
             parsed = parse_phonon_output_fleur(calc_dir)
         else:
@@ -357,8 +350,6 @@ def scan_calculations(
                 current_dir.parent, [abacus_log.name]
             ):
                 continue
-            if engine_type not in (None, "abacus"):
-                continue
             summary = parse_abacus_output(abacus_log)
             calc_dir = current_dir.parent if current_dir.name.startswith("OUT.") else current_dir
             summary.update(
@@ -367,6 +358,8 @@ def scan_calculations(
                 calc_date=datetime.fromtimestamp(abacus_log.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             )
             register_calculation(calculations, summary, calc_dir)
+            if engine_type not in (None, "abacus"):
+                continue
             if calculation_type not in ("all", summary["calc_type"]):
                 continue
             summary_store.append(summary)
@@ -475,12 +468,16 @@ def scan_calculations(
     if calculation_type in ("all", "phonon"):
         for path in phonopy_files:
             row = qpoints_summary(path, calculations.get(path.parent.parent, []))
+            # Keep unattributed rows for diagnostics. A matched result belongs
+            # to the engine determined from the complete group.
+            if engine_type and row.get("engine") not in (None, engine_type):
+                continue
             if "details" in row:
                 append_details(row, phonon_store)
             summary_store.append(row)
 
     if aiida and summary_store:
-        aiida_rows = [row for row in summary_store if row["engine"] != "abacus"]
+        aiida_rows = [row for row in summary_store if row.get("engine") != "abacus"]
         if aiida_rows:
             enrich_fleur_with_displacement(aiida_rows)
             enrich_with_aiida_data(aiida_rows)
@@ -574,6 +571,7 @@ def save_reports(
             return ""
         return json.dumps(v)
 
+    csv_store = list(summary_store)
     if summary_store:
         # JSON keeps the full nested structure (cell, positions, ...) for audit.
         json_path = save_dir / f"summary_{time_now}.json"
@@ -581,7 +579,6 @@ def save_reports(
             json.dump(summary_store, f, indent=2, default=str)
         print(f"Summary JSON saved to: {json_path}")
 
-        csv_store = list(summary_store)
         if strict_filter:
             before = len(csv_store)
             csv_store = [s for s in csv_store if _passes_strict_filter(s)]
@@ -594,15 +591,6 @@ def save_reports(
             dropped = before - len(csv_store)
             if dropped:
                 print(f"Skip errors: dropped {dropped} failed rows from the CSV (kept in JSON and error reports)")
-        # The frequency table follows the CSV rows: frequencies of dropped
-        # calculations leave the table together with their summary row
-        if phonon_store and csv_store is not None:
-            csv_paths = {s.get("output_path") for s in csv_store if s.get("output_path")}
-            phonon_store = [
-                d for d in phonon_store
-                if d.get("output_path") in csv_paths or (d.get("uuid") and d.get("uuid") in {s.get("uuid") for s in csv_store if s.get("uuid")})
-            ]
-
         if not csv_store:
             print("No rows passed the strict filter; CSV not written.")
         else:
@@ -644,9 +632,14 @@ def save_reports(
                 print(f"Summary CSV saved to: {save_dir / f'summary_{time_now}.csv'}")
 
     if phonon_store:
+        # A UUID may be shared by multiple stages; only the output path
+        # identifies the stage that survived the summary filters.
+        csv_paths = {row["output_path"] for row in csv_store if row.get("output_path")}
         phonon_flat: list[dict] = []
         phonon_nested_keys = ["q_point"]
         for row in phonon_store:
+            if row.get("output_path") not in csv_paths:
+                continue
             try:
                 row = dict(row)
                 for k in phonon_nested_keys:
@@ -834,14 +827,6 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
         summary_store = [
             s for s in summary_store
             if s.get("calc_date") and datetime.strptime(s["calc_date"], "%Y-%m-%d %H:%M:%S") >= cutoff
-        ]
-        # The frequency table follows the summary: keep the details bound to
-        # the rows that survived the date filter
-        kept_paths = {s["output_path"] for s in summary_store if s.get("output_path")}
-        uuids = {s.get("uuid") for s in summary_store if s.get("uuid")}
-        phonon_store = [
-            d for d in phonon_store
-            if d.get("output_path") in kept_paths or (d.get("uuid") and d["uuid"] in uuids)
         ]
         # The engine error reports honor the same date filter
         kept_ids = {id(s) for s in summary_store}
