@@ -866,6 +866,33 @@ def test_report_lists_broken_fleur_xml_as_failed(tmp_path):
     assert not csv_files or str(fleur_dir / "out.xml") not in csv_files[0].read_text()
 
 
+def test_dft_pack_respects_skip_errors_and_writes_phonons(tmp_path):
+    from dft_organizer.archive import archive_and_save
+
+    data = tmp_path / "calculations"
+    good = data / "freqcalc"
+    failed = data / "partial_freqcalc"
+    for directory in (good, failed):
+        directory.mkdir(parents=True)
+    shutil.copy(CRYSTAL / "forces_freqcalc_OUTPUT", good / "OUTPUT")
+    text = (CRYSTAL / "forces_freqcalc_OUTPUT").read_text()
+    headers = list(re.finditer(r"MODES\s+EIGV\s+FREQUENCIES", text))
+    (failed / "OUTPUT").write_text(text[: headers[1].start()])
+
+    archive_and_save(data, skip_errors=True)
+
+    # dft-pack honors --skip-errors: the failed FREQCALC leaves the CSV
+    # together with its six frequencies, the JSON keeps both rows
+    with next(tmp_path.glob("summary_*.csv")).open() as stream:
+        paths = {row["output_path"] for row in csv.DictReader(stream)}
+    assert str(good / "OUTPUT") in paths
+    assert str(failed / "OUTPUT") not in paths
+    with next(tmp_path.glob("phonon_summary_*.csv")).open() as stream:
+        phonon_paths = {row["output_path"] for row in csv.DictReader(stream)}
+    assert phonon_paths == {str(good / "OUTPUT")}
+    assert str(failed / "OUTPUT") in {row["output_path"] for row in read_json_rows(tmp_path)}
+
+
 def test_summary_json_holds_null_instead_of_nan(tmp_path):
     # The placeholder row of a broken out.xml carries non-finite floats;
     # the JSON must hold null so strict parsers accept the file
