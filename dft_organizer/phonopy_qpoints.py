@@ -31,12 +31,33 @@ SITE_TOLERANCE_ANGSTROM = 0.005
 _SPGLIB_ERROR = getattr(spglib, "SpglibError", RuntimeError)
 
 
+class IncompleteQpointsError(ValueError):
+    """``qpoints.yaml`` declares more content than it actually holds."""
+
+    def __init__(self, message: str):
+        super().__init__(f"The q-point frequencies are incomplete: {message}")
+
+
 def parse_qpoints(path: Path) -> dict | None:
-    """Summarize a Phonopy ``qpoints.yaml``; returns None when it cannot be read."""
+    """Summarize a Phonopy ``qpoints.yaml``; returns None when it cannot be read.
+
+    Raises ``IncompleteQpointsError`` when the file declares more entries than
+    it actually holds, e.g. after an interrupted run."""
     try:
         data = yaml.safe_load(Path(path).read_text())
         points = data["phonon"]
         reciprocal = np.array(data["reciprocal_lattice"], dtype=float)
+        nqpoint = data.get("nqpoint")
+        natom = data.get("natom")
+        if not isinstance(nqpoint, int) or isinstance(nqpoint, bool) or nqpoint <= 0:
+            return None
+        if not isinstance(natom, int) or isinstance(natom, bool) or natom <= 0:
+            return None
+        if len(points) != nqpoint:
+            raise IncompleteQpointsError(
+                f"the file declares {nqpoint} q-points but holds {len(points)}"
+            )
+        expected_modes = 3 * natom
         details = []
         frequencies = []
         for point in points:
@@ -46,7 +67,13 @@ def parse_qpoints(path: Path) -> dict | None:
             q_point = [float(value) for value in position]
             if not all(map(math.isfinite, q_point)):
                 return None
-            for branch, band in enumerate(point["band"], start=1):
+            bands = point["band"]
+            if len(bands) != expected_modes:
+                raise IncompleteQpointsError(
+                    f"{natom} atoms require {expected_modes} modes per q-point "
+                    f"but a q-point holds {len(bands)}"
+                )
+            for branch, band in enumerate(bands, start=1):
                 frequency = float(band["frequency"])
                 if not math.isfinite(frequency):
                     return None
@@ -58,6 +85,8 @@ def parse_qpoints(path: Path) -> dict | None:
                     "is_imaginary": imaginary,
                 })
                 frequencies.append(frequency)
+    except IncompleteQpointsError:
+        raise  # a truncated qpoints.yaml is incomplete, not unreadable
     except (OSError, RecursionError, OverflowError, ValueError, KeyError, TypeError, IndexError, yaml.YAMLError):
         return None
     if not frequencies or reciprocal.shape != (3, 3):
@@ -357,7 +386,11 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         "provenance_confirmed": None,
         "exit_status": 1,
     }
-    parsed = parse_qpoints(path)
+    try:
+        parsed = parse_qpoints(path)
+    except IncompleteQpointsError as exc:
+        row["exit_message"] = str(exc)
+        return row
     if parsed is None:
         row["exit_message"] = "The q-point frequencies could not be read"
         return row

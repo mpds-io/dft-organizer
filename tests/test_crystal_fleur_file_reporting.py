@@ -720,7 +720,7 @@ def test_qpoints_are_attributed_before_the_engine_filter(tmp_path, engine, mixed
     reciprocal = np.linalg.inv(cell).T
     (phonopy_dir / "qpoints.yaml").write_text(yaml.safe_dump({
         "nqpoint": 1,
-        "natom": 4,
+        "natom": 6,
         "reciprocal_lattice": reciprocal.tolist(),
         "phonon": [{"q-position": [0, 0, 0], "band": [{"#": i, "frequency": 5.0} for i in range(1, 19)]}],
     }))

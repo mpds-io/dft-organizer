@@ -10,6 +10,7 @@ from click.testing import CliRunner
 from dft_organizer.abacus_parser import read_structure
 from dft_organizer.cli.report_cli import cli
 from dft_organizer.phonopy_qpoints import (
+    IncompleteQpointsError,
     cell_volume,
     find_calculation,
     parse_qpoints,
@@ -32,7 +33,11 @@ def qpoints_text(cell):
         "nqpoint": 1,
         "natom": 2,
         "reciprocal_lattice": reciprocal.tolist(),
-        "phonon": [{"q-position": [0, 0, 0], "distance": 0.0, "band": [{"#": 1, "frequency": 15.5}, {"#": 2, "frequency": -0.4}]}],
+        "phonon": [{"q-position": [0, 0, 0], "distance": 0.0, "band": [
+            {"#": 1, "frequency": 15.5}, {"#": 2, "frequency": 15.5},
+            {"#": 3, "frequency": 15.5}, {"#": 4, "frequency": 0.0},
+            {"#": 5, "frequency": 0.0}, {"#": 6, "frequency": -0.4},
+        ]}],
     })
 
 
@@ -95,26 +100,130 @@ def test_qpoints_are_reported_with_the_next_calculation(tmp_path):
     assert linked["chemical_formula"] == "Si"
     assert linked["engine"] == "abacus"
     assert linked["linked_output_path"] == str(relax / "running_cell-relax.log")
-    assert linked["phonon_modes_count"] == 2
+    assert linked["phonon_modes_count"] == 6
     assert linked["phonon_n_imag"] == 1
     report = next(output.glob("report_phonopy_*.txt")).read_text()
     assert str(data / "other" / "qpoints.yaml") in report
     lines = next(output.glob("phonon_summary_*.csv")).read_text().splitlines()
-    assert len(lines) == 3
+    assert len(lines) == 7
 
 
 def test_qpoints_with_a_broken_entry_are_rejected(tmp_path):
+    bands = "".join(f"  - frequency: {f}\n" for f in (15.5, 0.0, 0.0, 0.0, 0.0, 0.0))
     broken = tmp_path / "qpoints.yaml"
     broken.write_text(
         "nqpoint: 1\nnatom: 2\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
-        "phonon:\n- q-position: [0, 0, 0]\n  band:\n  - frequency: 15.5\n  - mode: 2\n"
+        "phonon:\n- q-position: [0, 0, 0]\n  band:\n" + bands.replace("frequency: 15.5", "mode: 2", 1)
     )
     assert parse_qpoints(broken) is None
     broken.write_text(
         "nqpoint: 1\nnatom: 2\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
-        "phonon:\n- q-position: [0, 0]\n  band:\n  - frequency: 15.5\n"
+        "phonon:\n- q-position: [0, 0]\n  band:\n" + bands
     )
     assert parse_qpoints(broken) is None
+
+
+def test_incomplete_qpoints_are_rejected():
+    # The interrupted run of the PR review: five q-points declared, one
+    # present, two modes instead of the six required by two atoms
+    incomplete = FIXTURES / "phonopy" / "qpoints_incomplete_Si.yaml"
+    with pytest.raises(IncompleteQpointsError, match="declares 5 q-points but holds 1"):
+        parse_qpoints(incomplete)
+    row = qpoints_summary(incomplete, [])
+    assert row["exit_status"] == 1
+    assert "declares 5 q-points but holds 1" in row["exit_message"]
+    assert row["has_phonons"] is False
+    assert "details" not in row
+
+
+def test_qpoints_with_missing_modes_are_rejected(tmp_path):
+    broken = tmp_path / "qpoints.yaml"
+    broken.write_text(
+        "nqpoint: 1\nnatom: 2\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
+        "phonon:\n- q-position: [0, 0, 0]\n  band:\n  - frequency: 15.5\n  - frequency: -0.4\n"
+    )
+    with pytest.raises(IncompleteQpointsError, match="require 6 modes per q-point"):
+        parse_qpoints(broken)
+    row = qpoints_summary(broken, [])
+    assert row["exit_status"] == 1
+    assert "require 6 modes per q-point" in row["exit_message"]
+    assert "details" not in row
+
+
+@pytest.mark.parametrize("headers", [
+    "nqpoint: 0\nnatom: 2",
+    "nqpoint: 1\nnatom: 0",
+    "nqpoint: -1\nnatom: 2",
+    "nqpoint: 1\nnatom: -2",
+    "natom: 2",
+    "nqpoint: 1",
+    "nqpoint: 1.5\nnatom: 2",
+    "nqpoint: 1\nnatom: two",
+])
+def test_qpoints_with_unusable_headers_are_unreadable(tmp_path, headers):
+    bands = "".join(f"  - frequency: {f}\n" for f in (15.5, 0.0, 0.0, 0.0, 0.0, 0.0))
+    broken = tmp_path / "qpoints.yaml"
+    broken.write_text(
+        f"{headers}\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
+        "phonon:\n- q-position: [0, 0, 0]\n  band:\n" + bands
+    )
+    assert parse_qpoints(broken) is None
+    row = qpoints_summary(broken, [])
+    assert row["exit_status"] == 1
+    assert row["exit_message"] == "The q-point frequencies could not be read"
+
+
+@pytest.mark.parametrize("q_position", ["[.nan, 0, 0]", "[.inf, 0, 0]"])
+def test_qpoints_with_a_nonfinite_position_are_unreadable(tmp_path, q_position):
+    bands = "".join(f"  - frequency: {f}\n" for f in (15.5, 0.0, 0.0, 0.0, 0.0, 0.0))
+    broken = tmp_path / "qpoints.yaml"
+    broken.write_text(
+        "nqpoint: 1\nnatom: 2\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
+        f"phonon:\n- q-position: {q_position}\n  band:\n" + bands
+    )
+    assert parse_qpoints(broken) is None
+
+
+def test_qpoints_with_a_nonfinite_frequency_are_unreadable(tmp_path):
+    broken = tmp_path / "qpoints.yaml"
+    broken.write_text(
+        "nqpoint: 1\nnatom: 2\nreciprocal_lattice:\n- [0.1, 0.0, 0.0]\n- [0.0, 0.1, 0.0]\n- [0.0, 0.0, 0.1]\n"
+        "phonon:\n- q-position: [0, 0, 0]\n  band:\n"
+        "  - frequency: 15.5\n  - frequency: .inf\n  - frequency: 0.0\n"
+        "  - frequency: 0.0\n  - frequency: 0.0\n  - frequency: 0.0\n"
+    )
+    assert parse_qpoints(broken) is None
+
+
+def test_incomplete_qpoints_leave_no_frequencies_behind(tmp_path):
+    data = tmp_path / "calculations"
+    phonopy = data / "PhonopyCalculation"
+    phonopy.mkdir(parents=True)
+    shutil.copy(FIXTURES / "phonopy" / "qpoints_incomplete_Si.yaml", phonopy / "qpoints.yaml")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--skip-errors", "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    rows = json.loads(next(output.glob("summary_*.json")).read_text())
+    assert rows[0]["exit_status"] == 1
+    assert "declares 5 q-points but holds 1" in rows[0]["exit_message"]
+    assert not list(output.glob("summary_*.csv"))
+    assert not list(output.glob("phonon_summary_*.csv"))
+    report = next(output.glob("report_phonopy_*.txt")).read_text()
+    assert "declares 5 q-points but holds 1" in report
+
+    # Without the strict filter the failed row stays in the CSV, but its
+    # frequencies never reach the phonon table
+    output = tmp_path / "reports_relaxed"
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--no-strict-filter", "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert str(phonopy / "qpoints.yaml") in next(output.glob("summary_*.csv")).read_text()
+    assert not list(output.glob("phonon_summary_*.csv"))
 
 
 def test_relaxation_is_the_preferred_attribution():
