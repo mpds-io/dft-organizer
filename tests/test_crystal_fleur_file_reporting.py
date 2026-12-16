@@ -866,6 +866,39 @@ def test_report_lists_broken_fleur_xml_as_failed(tmp_path):
     assert not csv_files or str(fleur_dir / "out.xml") not in csv_files[0].read_text()
 
 
+def test_summary_json_holds_null_instead_of_nan(tmp_path):
+    # The placeholder row of a broken out.xml carries non-finite floats;
+    # the JSON must hold null so strict parsers accept the file
+    data = tmp_path / "calculations"
+    fleur_dir = data / "broken_run"
+    fleur_dir.mkdir(parents=True)
+    shutil.copy(FLEUR / "broken_out.xml", fleur_dir / "out.xml")
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(cli, ["--path", str(data), "--output-dir", str(output)])
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    json_path = next(output.glob("summary_*.json"))
+    text = json_path.read_text()
+    assert "NaN" not in text and "Infinity" not in text
+    rows = json.loads(text)
+    json.dumps(rows, allow_nan=False)
+    placeholder = next(row for row in rows if row["engine"] == "fleur")
+    assert placeholder["duration"] is None
+    assert placeholder["bandgap"] is None
+    assert placeholder["sum_sq_disp"] is None
+
+
+def test_unparseable_fleur_xml_has_no_formula(tmp_path):
+    out_xml = tmp_path / "out.xml"
+    out_xml.write_text("this is not xml at all\n")
+
+    row = parse_fleur_output(out_xml)
+    assert row["exit_status"] == 1
+    assert "could not be parsed" in row["exit_message"]
+    assert row["chemical_formula"] is None
+
+
 def test_crystal_status_and_export_share_one_parse(tmp_path, monkeypatch):
     from dft_organizer import reporting
     from dft_organizer.crystal_parser import summary

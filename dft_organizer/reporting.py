@@ -575,6 +575,18 @@ def _unconfirmed_scf_row(row: dict) -> bool:
     return row.get("scf_converged") is not True
 
 
+def _json_safe(value):
+    """Replace non-finite floats with None: strict JSON parsers reject NaN
+    and Infinity literals, so the report holds null instead."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def save_reports(
     root_path: Path,
     summary_store: list[dict],
@@ -594,14 +606,14 @@ def save_reports(
     def _serialize_nested(v):
         if v is None:
             return ""
-        return json.dumps(v)
+        return json.dumps(_json_safe(v), allow_nan=False)
 
     csv_store = list(summary_store)
     if summary_store:
         # JSON keeps the full nested structure (cell, positions, ...) for audit.
         json_path = save_dir / f"summary_{time_now}.json"
         with open(json_path, "w") as f:
-            json.dump(summary_store, f, indent=2, default=str)
+            json.dump(_json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
         print(f"Summary JSON saved to: {json_path}")
 
         if strict_filter:

@@ -5,7 +5,7 @@ from typing import Optional
 
 import polars as pl
 
-from dft_organizer.reporting import scan_calculations, save_reports
+from dft_organizer.reporting import _json_safe, scan_calculations, save_reports
 from dft_organizer.sevenzip import compress_with_7z, extract_7z
 from dft_organizer.reporting import generate_reports_only
 
@@ -13,7 +13,7 @@ from dft_organizer.reporting import generate_reports_only
 def _serialize_nested(v):
     if v is None:
         return ""
-    return json.dumps(v)
+    return json.dumps(_json_safe(v), allow_nan=False)
 
 
 def archive_and_save(

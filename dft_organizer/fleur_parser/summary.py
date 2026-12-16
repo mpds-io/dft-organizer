@@ -184,7 +184,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
                 "alpha": float("nan"),
                 "beta": float("nan"),
                 "gamma": float("nan"),
-                "chemical_formula": float("nan"),
+                "chemical_formula": None,
                 "total_energy": float("nan"),
                 "fermi_energy": float("nan"),
                 "program_finished": None,
