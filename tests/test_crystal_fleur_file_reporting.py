@@ -773,3 +773,24 @@ def test_report_lists_broken_fleur_xml_as_failed(tmp_path):
     assert str(fleur_dir / "out.xml") in report
     csv_files = list(output.glob("summary_*.csv"))
     assert not csv_files or str(fleur_dir / "out.xml") not in csv_files[0].read_text()
+
+
+def test_crystal_status_and_export_share_one_parse(tmp_path, monkeypatch):
+    from dft_organizer import reporting
+    from dft_organizer.crystal_parser import summary
+
+    shutil.copy(CRYSTAL / "combined_scf_OUTPUT", tmp_path / "OUTPUT")
+    (tmp_path / "FREQ.DAT").write_text("100 200 300 400 500 600\n")
+    calls = []
+    parse = summary.parse_crystal_phonons
+
+    def counted(path, **kwargs):
+        calls.append(path)
+        return parse(path, **kwargs)
+
+    monkeypatch.setattr(summary, "parse_crystal_phonons", counted)
+    monkeypatch.setattr(reporting, "parse_crystal_phonons", counted)
+    rows, _, _, details = reporting.scan_calculations(tmp_path, verbose=False)
+    assert rows[0]["exit_status"] == 0
+    assert len(details) == 6
+    assert calls == [tmp_path / "OUTPUT"]

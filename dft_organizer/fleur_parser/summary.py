@@ -76,6 +76,21 @@ def _completion_marker(filename: Path) -> bool:
     return "<endDateAndTime" in text
 
 
+def _relaxation_done(directory: Path) -> bool:
+    """A normal stop can also mean FLEUR only proposed the next displacement."""
+    states = []
+    for name in ("out.error", "out", "stdout"):
+        try:
+            text = (directory / name).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        last_run = text.rsplit(_OUT_ERROR_SUCCESS, 1)[-1]
+        messages = re.findall(r"Structural relaxation:\s*(Done|new displacements generated)", last_run)
+        if messages:
+            states.append(messages[-1] == "Done")
+    return bool(states) and all(states)
+
+
 def _out_error_terminal_state(filename: Path) -> tuple[str | None, str | None]:
     """``('success'|'fatal', marker)`` of the LAST terminal event in the
     neighboring ``out.error``, by position: the file holds warnings and
@@ -148,7 +163,7 @@ def _round_summary(results: dict) -> dict:
     the energy and Fermi level unrounded for the machine report and the
     forces at their printed precision."""
     rounded = round_floats(results, 2)
-    for key in ("scf_residual", "total_energy", "fermi_energy", "final_forces"):
+    for key in ("scf_residual", "total_energy", "fermi_energy", "final_forces", "cell", "positions"):
         if results.get(key) is not None:
             rounded[key] = results[key]
     return rounded
@@ -282,7 +297,35 @@ def parse_fleur_out_xml(filename: Path) -> dict:
 
     # structure -> cellpar columns
     try:
-        ase_obj = read(filename, format="fleur-outxml")
+        # ase-fleur applies the embedded relaxation displacements via
+        # masci-tools. Without them the reader can return the input geometry.
+        ase_obj = read(filename, format="fleur-outxml", index=-1)
+        if results["exit_status"] == 0 and results["fleur_modes"].get("relax"):
+            results["ion_converged"] = _relaxation_done(filename.parent)
+            if results["ion_converged"]:
+                final = filename.with_name("struct-relax.xsf")
+                relaxed = None
+                if final.is_file():
+                    try:
+                        candidate = read(final, format="xsf", index=-1)
+                        if (not np.array_equal(candidate.numbers, ase_obj.numbers)
+                                or not np.isfinite(candidate.positions).all()
+                                or not np.isfinite(candidate.cell.array).all()
+                                or candidate.get_volume() <= 0):
+                            raise ValueError("Invalid final FLEUR structure")
+                        relaxed = candidate
+                    except Exception as exc:
+                        # Keep the XML summary even if the optional XSF is corrupt.
+                        results["structure_error"] = f"{final.name}: {exc}"
+                elif ET.parse(filename).find(".//relaxation/displacements/displace") is not None:
+                    relaxed = ase_obj
+                if relaxed is not None:
+                    ase_obj = relaxed
+                    results.update(
+                        cell=ase_obj.cell.array.tolist(),
+                        positions=ase_obj.positions.tolist(),
+                        numbers=ase_obj.numbers.tolist(),
+                    )
         a, b, c, alpha, beta, gamma = cell_to_cellpar(ase_obj.get_cell())  
         results.update(
             {

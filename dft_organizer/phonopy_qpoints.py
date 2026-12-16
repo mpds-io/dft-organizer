@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from pathlib import Path
+from uuid import UUID
 
 import numpy as np
 import spglib
@@ -24,6 +25,10 @@ from dft_organizer.crystal_parser.properties.phonon import IMAG_THRESHOLD_THZ
 
 # Relative tolerance for the ratio between a cell volume and the primitive cell volume
 VOLUME_TOLERANCE = 0.01
+LATTICE_LENGTH_RTOL = 0.001
+LATTICE_ANGLE_ATOL_DEG = 0.1
+SITE_TOLERANCE_ANGSTROM = 0.005
+_SPGLIB_ERROR = getattr(spglib, "SpglibError", RuntimeError)
 
 
 def parse_qpoints(path: Path) -> dict | None:
@@ -39,6 +44,8 @@ def parse_qpoints(path: Path) -> dict | None:
             if len(position) != 3:
                 return None
             q_point = [float(value) for value in position]
+            if not all(map(math.isfinite, q_point)):
+                return None
             for branch, band in enumerate(point["band"], start=1):
                 frequency = float(band["frequency"])
                 if not math.isfinite(frequency):
@@ -51,16 +58,24 @@ def parse_qpoints(path: Path) -> dict | None:
                     "is_imaginary": imaginary,
                 })
                 frequencies.append(frequency)
-    except (OSError, ValueError, KeyError, TypeError, IndexError, yaml.YAMLError):
+    except (OSError, RecursionError, OverflowError, ValueError, KeyError, TypeError, IndexError, yaml.YAMLError):
         return None
     if not frequencies or reciprocal.shape != (3, 3):
         return None
+    if not np.isfinite(reciprocal).all():
+        return None
     values = np.array(frequencies)
-    determinant = abs(np.linalg.det(reciprocal))
-    primitive_lattice = None
-    if determinant > 0:
-        # Real-space primitive cell of the Phonopy run, up to orientation
-        primitive_lattice = np.linalg.inv(reciprocal).T
+    try:
+        with np.errstate(all="raise"):
+            determinant = abs(np.linalg.det(reciprocal))
+            if determinant <= 0 or not math.isfinite(determinant):
+                return None
+            volume = 1.0 / determinant
+            primitive_lattice = np.linalg.inv(reciprocal).T
+            if not np.isfinite(primitive_lattice).all():
+                return None
+    except (np.linalg.LinAlgError, FloatingPointError):
+        return None
     return {
         "source_file": str(path),
         "has_phonons": True,
@@ -71,8 +86,8 @@ def parse_qpoints(path: Path) -> dict | None:
         "phonon_freq_mean": float(values.mean()),
         "phonon_freq_std": float(values.std()),
         "details": details,
-        "primitive_volume": 1.0 / determinant if determinant > 0 else None,
-        "primitive_lattice": primitive_lattice.tolist() if primitive_lattice is not None else None,
+        "primitive_volume": volume,
+        "primitive_lattice": primitive_lattice.tolist(),
     }
 
 
@@ -92,17 +107,22 @@ def cell_volume(row: dict) -> float | None:
     """Volume of the cell described by the lattice parameters of a summary row."""
     try:
         a, b, c, alpha, beta, gamma = (float(row[key]) for key in ("a", "b", "c", "alpha", "beta", "gamma"))
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(x) and x > 0 for x in (a, b, c, alpha, beta, gamma)):
+        return None
+    if max(alpha, beta, gamma) >= 180:
         return None
     cosines = [math.cos(math.radians(angle)) for angle in (alpha, beta, gamma)]
     ca, cb, cg = cosines
     radicand = 1 - ca * ca - cb * cb - cg * cg + 2 * ca * cb * cg
-    return a * b * c * math.sqrt(radicand) if radicand > 0 else None
+    volume = a * b * c * math.sqrt(max(0, radicand))
+    return volume if math.isfinite(volume) and volume > 0 else None
 
 
-def find_calculation(candidates: list[dict], primitive_volume: float | None):
+def _candidate_pool(candidates: list[dict], primitive_volume: float | None):
     """
-    Return a calculation the q-points belong to, and why none was chosen.
+    Select compatible candidates before consulting the archived structure.
 
     A calculation qualifies when the volume of its cell is a whole multiple of
     the volume of the primitive cell reported by Phonopy. The relaxation of the
@@ -114,18 +134,18 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
     the pool must share their formula and engine. Nothing is chosen when they
     do not.
     """
-    if primitive_volume is None:
-        return None, "The primitive cell of qpoints.yaml could not be read"
+    if not primitive_volume or not math.isfinite(primitive_volume) or primitive_volume < 0:
+        return [], "invalid_qpoints", "The primitive cell of qpoints.yaml could not be read"
     compatible = []
     for row in candidates:
         volume = cell_volume(row)
         if volume is None or volume <= 0:
             continue
         ratio = volume / primitive_volume
-        if round(ratio) >= 1 and abs(ratio - round(ratio)) <= VOLUME_TOLERANCE * ratio:
+        if math.isfinite(ratio) and round(ratio) >= 1 and abs(ratio - round(ratio)) <= VOLUME_TOLERANCE * ratio:
             compatible.append(row)
     if not compatible:
-        return None, "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
+        return [], "no_matching_calculation", "No calculation with a cell that is a multiple of the Phonopy primitive cell was found"
     successful_relaxations = [
         row
         for row in compatible
@@ -137,19 +157,27 @@ def find_calculation(candidates: list[dict], primitive_volume: float | None):
         if row.get("calc_type") == "optimise" and row.get("exit_status") not in (None, 0)
     ]
     if failed_relaxations and not successful_relaxations:
-        return None, "The relaxation with a matching cell did not finish successfully"
+        return [], "failed_optimization", "The relaxation with a matching cell did not finish successfully"
     successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
     if not successful:
-        return None, "The calculations with a matching cell did not finish successfully"
+        return [], "failed_calculation", "The calculations with a matching cell did not finish successfully"
     # A phonopy chain never mixes engines: when calculations of different
     # engines match the same primitive cell, the match is accidental
     engines = {row.get("engine") for row in compatible if row.get("engine")}
     if len(engines) > 1:
-        return None, "Calculations of different engines match the Phonopy primitive cell"
+        return [], "ambiguous_engines", "Calculations of different engines match the Phonopy primitive cell"
     pool = [row for row in successful if row.get("calc_type") == "optimise"] or successful
     if len({(row.get("chemical_formula"), row.get("engine")) for row in pool}) > 1:
-        return None, "Different calculations match the Phonopy primitive cell"
-    return max(pool, key=lambda row: (row.get("exit_status") == 0, row.get("calc_date") or "")), None
+        return [], "ambiguous_candidates", "Different calculations match the Phonopy primitive cell"
+    return sorted(pool, key=lambda row: (
+        row.get("exit_status") == 0, row.get("calc_date") or "", str(row.get("output_path", ""))
+    ), reverse=True), None, None
+
+
+def find_calculation(candidates: list[dict], primitive_volume: float | None):
+    """Return a tentative candidate when only the volume is available."""
+    pool, _, message = _candidate_pool(candidates, primitive_volume)
+    return (pool[0] if pool else None), message
 
 
 def geometry_matches(row: dict, primitive_lattice: list | None) -> bool:
@@ -163,7 +191,7 @@ def geometry_matches(row: dict, primitive_lattice: list | None) -> bool:
 
         prim = cell_to_cellpar(np.array(primitive_lattice, dtype=float))
         have = np.array([float(row[key]) for key in ("a", "b", "c", "alpha", "beta", "gamma")])
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return False
     if have[0] <= 0 or prim[0] <= 0:
         return False
@@ -178,6 +206,7 @@ def _primitive_structure(atoms: Atoms) -> Atoms | None:
         (atoms.cell, atoms.get_scaled_positions(), atoms.numbers),
         to_primitive=True,
         no_idealize=True,
+        symprec=SITE_TOLERANCE_ANGSTROM,
     )
     if cell is None:
         return None
@@ -185,65 +214,134 @@ def _primitive_structure(atoms: Atoms) -> Atoms | None:
     return Atoms(numbers=numbers, scaled_positions=sites, cell=lattice, pbc=True)
 
 
-def _same_primitive_structure(reference: Atoms, relaxed: Atoms) -> bool:
-    """Compare sites in the same primitive basis, allowing a common origin shift."""
-    if not np.array_equal(np.sort(reference.numbers), np.sort(relaxed.numbers)):
-        return False
+def _compare_sites(reference: Atoms, relaxed: Atoms) -> str:
+    """Match every original site, including every copy in a supercell."""
+    copies, remainder = divmod(len(relaxed), len(reference))
+    if remainder or not copies or not np.array_equal(
+        np.sort(relaxed.numbers), np.repeat(np.sort(reference.numbers), copies)
+    ):
+        return "species_mismatch"
+    # Express the full relaxed structure in its primitive basis. A reduction
+    # alone could silently discard a distorted copy of a site.
+    primitive = _primitive_structure(relaxed)
+    if primitive is None:
+        return "primitive_reduction_failed"
+    if len(primitive) != len(reference):
+        return "positions_mismatch"
     expected = reference.cell.cellpar()
-    actual = relaxed.cell.cellpar()
-    if not np.allclose(expected[:3], actual[:3], rtol=0.001, atol=0):
-        return False
-    if not np.allclose(expected[3:], actual[3:], rtol=0, atol=0.1):
-        return False
+    actual = primitive.cell.cellpar()
+    if not np.allclose(expected[:3], actual[:3], rtol=LATTICE_LENGTH_RTOL, atol=0):
+        return "lattice_mismatch"
+    if not np.allclose(expected[3:], actual[3:], rtol=0, atol=LATTICE_ANGLE_ATOL_DEG):
+        return "lattice_mismatch"
 
-    reference_positions = reference.get_scaled_positions() @ relaxed.cell
-    species_mismatch = reference.numbers[:, None] != relaxed.numbers
-    for origin in relaxed.positions[~species_mismatch[0]]:
-        translated = reference_positions + origin - reference_positions[0]
-        _, distances = get_distances(translated, relaxed.positions, cell=relaxed.cell, pbc=True)
-        incompatible = species_mismatch | ~(distances <= 0.005)
+    positions = reference.get_scaled_positions() @ primitive.cell
+    mismatch = reference.numbers[:, None] != relaxed.numbers
+    for origin in primitive.positions[primitive.numbers == reference.numbers[0]]:
+        translated = positions + origin - positions[0]
+        _, distances = get_distances(translated, relaxed.positions, cell=primitive.cell, pbc=True)
+        allowed = ~mismatch & (distances <= SITE_TOLERANCE_ANGSTROM)
+        if not allowed.any(axis=0).all():
+            continue
+        if (allowed.sum(axis=0) == 1).all():
+            if (allowed.sum(axis=1) == copies).all():
+                return "matched"
+            continue
+        incompatible = ~np.repeat(allowed, copies, axis=0)
         rows, columns = linear_sum_assignment(incompatible)
         if not incompatible[rows, columns].any():
-            return True
-    return False
+            return "matched"
+    return "positions_mismatch"
 
 
-def _relaxed_structure_matches(
-    qpoints_path: Path, calculation: dict, primitive_lattice: list | None
-) -> bool:
-    """Verify the optimized structure against the archived Phonopy primitive."""
-    if primitive_lattice is None or any(
-        calculation.get(key) is None for key in ("cell", "positions", "numbers")
-    ):
-        return False
+_STRUCTURE_ERRORS = (KeyError, IndexError, TypeError, ValueError, RuntimeError, OverflowError,
+                     FloatingPointError, np.linalg.LinAlgError, _SPGLIB_ERROR)
+
+
+def _read_reference(path: Path, primitive_lattice: list):
+    """Read and reduce the archived reference once per q-points file."""
     try:
-        structure_file = qpoints_path.with_name("phonopy.yaml")
-        primitive = yaml.safe_load(structure_file.read_text(encoding="utf-8"))["primitive_cell"]
+        data = yaml.safe_load(path.with_name("phonopy.yaml").read_text(encoding="utf-8"))
+        primitive = data["primitive_cell"]
         lattice = np.asarray(primitive["lattice"], dtype=float)
-        if lattice.shape != (3, 3) or not np.allclose(lattice, primitive_lattice, atol=1e-5):
-            return False
+        if lattice.shape != (3, 3) or not np.isfinite(lattice).all():
+            return None, "invalid_phonopy_yaml"
+        if not np.allclose(lattice, primitive_lattice, atol=1e-5):
+            return None, "lattice_mismatch"
         sites = primitive["points"]
-        reference = Atoms(
-            symbols=[site["symbol"] for site in sites],
-            scaled_positions=[site["coordinates"] for site in sites],
-            cell=lattice,
-            pbc=True,
-        )
-        relaxed = Atoms(
-            numbers=calculation["numbers"],
-            positions=calculation["positions"],
-            cell=calculation["cell"],
-            pbc=True,
-        )
-        if not len(reference) or not len(relaxed):
-            return False
-        reference = _primitive_structure(reference)
-        relaxed = _primitive_structure(relaxed)
-        if reference is None or relaxed is None:
-            return False
-        return _same_primitive_structure(reference, relaxed)
-    except (OSError, KeyError, TypeError, ValueError, RuntimeError, yaml.YAMLError):
-        return False
+        coords = np.asarray([site["coordinates"] for site in sites], dtype=float)
+        if not sites or coords.shape != (len(sites), 3) or not np.isfinite(coords).all():
+            return None, "invalid_phonopy_yaml"
+        reference = Atoms(symbols=[site["symbol"] for site in sites],
+                          scaled_positions=coords, cell=lattice, pbc=True)
+        provenance = data.get("provenance", {})
+        if not isinstance(provenance, dict):
+            return None, "invalid_phonopy_yaml"
+        if "optimization_uuid" in provenance:
+            provenance["optimization_uuid"] = str(UUID(str(provenance["optimization_uuid"])))
+        reduced = _primitive_structure(reference)
+        if reduced is not None:
+            reduced.info["provenance"] = provenance
+        return (reduced, None) if reduced is not None else (None, "primitive_reduction_failed")
+    except FileNotFoundError:
+        return None, "missing_phonopy_yaml"
+    except (OSError, yaml.YAMLError, RecursionError, *_STRUCTURE_ERRORS):
+        return None, "invalid_phonopy_yaml"
+
+
+def _compare_candidate(reference: Atoms, row: dict) -> str:
+    if any(row.get(key) is None for key in ("cell", "positions", "numbers")):
+        return "missing_relaxed_structure"
+    try:
+        if np.shape(row["cell"]) != (3, 3) or np.shape(row["positions"]) != (len(row["numbers"]), 3):
+            return "invalid_relaxed_structure"
+        relaxed = Atoms(numbers=row["numbers"], positions=row["positions"], cell=row["cell"], pbc=True)
+        if (not len(relaxed) or not np.isfinite(relaxed.positions).all()
+                or not np.isfinite(relaxed.cell.array).all() or not math.isfinite(relaxed.get_volume()) or relaxed.get_volume() <= 0):
+            return "invalid_relaxed_structure"
+        return _compare_sites(reference, relaxed)
+    except _STRUCTURE_ERRORS:
+        return "primitive_reduction_failed"
+
+
+def _select_optimization(path: Path, pool: list[dict], lattice: list):
+    fallback = pool[0]
+    if fallback.get("calc_type") != "optimise":
+        return fallback, "no_optimization"
+    if fallback.get("exit_status") != 0:
+        return fallback, "unknown_optimization_status"
+    reference, reason = _read_reference(path, lattice)
+    if reference is None:
+        return fallback, reason
+    checked = [(candidate, _compare_candidate(reference, candidate))
+               for candidate in pool if candidate.get("exit_status") == 0]
+    matches = [candidate for candidate, result in checked if result == "matched"]
+    provenance = reference.info["provenance"]
+    constraints = {
+        key: provenance[field]
+        for field, key in (("optimization_uuid", "uuid"), ("engine", "engine"),
+                           ("pseudo_set", "pseudo_set"), ("basis_set", "basis_set"))
+        if provenance.get(field)
+    }
+    if matches and constraints:
+        compatible = []
+        for candidate in matches:
+            metadata = dict(candidate)
+            if "uuid" in constraints:
+                try:
+                    metadata["uuid"] = str(UUID(str(candidate.get("uuid"))))
+                except ValueError:
+                    continue
+            if all(metadata.get(k) == v for k, v in constraints.items()):
+                compatible.append(candidate)
+        if not compatible:
+            return None, "unverified_provenance"
+        matches = compatible
+    if len(matches) > 1:
+        return None, "ambiguous_candidates"
+    if matches:
+        return matches[0], "matched_provenance" if "uuid" in constraints else "matched"
+    return fallback, checked[0][1]
 
 
 def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
@@ -254,6 +352,9 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         "output_path": str(path),
         "calc_date": datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
         "has_phonons": False,
+        "link_reason": "invalid_qpoints",
+        "structure_matched": None,
+        "provenance_confirmed": None,
         "exit_status": 1,
     }
     parsed = parse_qpoints(path)
@@ -261,7 +362,27 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         row["exit_message"] = "The q-point frequencies could not be read"
         return row
     row["exit_status"] = 0
-    calculation, message = find_calculation(candidates, parsed["primitive_volume"])
+    pool, reason, message = _candidate_pool(candidates, parsed["primitive_volume"])
+    if pool:
+        calculation, reason = _select_optimization(path, pool, parsed["primitive_lattice"])
+        if calculation is None:
+            message = (
+                "The archived optimization metadata could not be verified"
+                if reason == "unverified_provenance"
+                else "Multiple successful optimizations match the archived structure"
+            )
+    else:
+        calculation = None
+    row["link_reason"] = reason
+    matched = reason in ("matched", "matched_provenance")
+    if matched or reason == "unverified_provenance":
+        row["structure_matched"] = True
+    elif reason in ("positions_mismatch", "lattice_mismatch", "species_mismatch"):
+        row["structure_matched"] = False
+    if reason == "matched_provenance":
+        row["provenance_confirmed"] = True
+    elif reason == "unverified_provenance":
+        row["provenance_confirmed"] = False
     if calculation is None:
         row["exit_message"] = message
     row.update({key: parsed[key] for key in parsed if key not in ("details", "primitive_lattice")})
@@ -273,11 +394,7 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         row["optimise_link_confirmed"] = None
     else:
         row["geometry_matched"] = geometry_matches(calculation, parsed["primitive_lattice"])
-        row["optimise_link_confirmed"] = bool(
-            calculation.get("calc_type") == "optimise"
-            and calculation.get("exit_status") == 0
-            and _relaxed_structure_matches(path, calculation, parsed["primitive_lattice"])
-        )
+        row["optimise_link_confirmed"] = matched
     if calculation is not None:
         row["details"] = parsed["details"]
     return row

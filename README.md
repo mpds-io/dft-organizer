@@ -103,7 +103,24 @@ CRYSTAL and FLEUR calculations are read from their `OUTPUT` / `out.xml` files, s
 
 A damaged `OUTPUT` or `out.xml` no longer fails the whole report: a truncated `out.xml` is still recognized as FLEUR, and the row becomes a placeholder with the parse error in `exit_message`. FLEUR rows also consult the neighboring `out.error`: the LAST terminal message decides, so a fatal marker (`MPI_ABORT`, `juDFT`) after a success marker still confirms an interruption, and a negative walltime is treated as unusable. The same check applies to the text `out` fallback. A syntactically complete `out.xml` still counts as unfinished when it lacks the `endDateAndTime` completion marker (and `out.error` does not report a successful run). A text-only FLEUR run (`out` instead of `out.xml`) is reported from the `total energy=` and `Total execution time` lines it prints.
 
-The q-point rows carry two flags. `geometry_matched` compares the shape of the matched cell with the Phonopy primitive cell using length ratios and angles. `optimise_link_confirmed` requires a successful optimization and an equivalent atomic structure in the neighboring `phonopy.yaml`, with its primitive lattice checked against `qpoints.yaml`. The comparison checks the cell, species and atomic positions without rescaling the volume. A group with only `qpoints.yaml` can still have a tentative attribution. Both flags are null when no calculation matches.
+#### How q-points are linked to an optimization
+
+The reader groups neighboring calculations before applying the engine filter. It checks for whole multiples of the primitive volume (1% relative tolerance), rejects competing engines and compares every successful optimization in the compatible group against the archived `phonopy.yaml`. A unique matching structure takes precedence over the calculation date. Multiple matching optimizations without identifying metadata leave the row unattributed. When no structure matches, a tentative candidate may still be listed by status, date and path.
+
+| Report field | Meaning |
+| --- | --- |
+| `geometry_matched` | Cell shape only. Length ratios agree within 1% and angles within 0.5°. A conventional cell may differ in shape from the primitive cell. |
+| `structure_matched` | Agreement of lattice, species and atomic sites. Null when the comparison is unavailable or no individual candidate was selected. |
+| `optimise_link_confirmed` | A single successful optimization matches the archived structure and any supplied constraints. This preserves the geometry-based meaning of the existing flag. |
+| `provenance_confirmed` | True when an explicit optimization UUID also matches. False when the supplied constraints cannot be verified against a matching structure. Null when origin is unknown. |
+| `linked_output_path` | Selected output stage, including tentative selections. Null for ambiguous or unattributed rows. |
+| `link_reason` | Machine-readable outcome such as `matched`, `missing_phonopy_yaml`, `positions_mismatch`, `ambiguous_candidates` or `unverified_provenance`. The Phonopy report includes unresolved links. |
+
+The primitive lattice in `phonopy.yaml` must agree with the reciprocal lattice from `qpoints.yaml`. Both structures are reduced without idealization using spglib with a 0.005 Å symmetry tolerance. The reduced cells must agree within 0.1% in length and 0.1° in angle. The site check allows a common origin shift, periodic translations and atom reordering. Every copy in the original relaxed cell must match a site of the same element within 0.005 Å.
+
+Standard Phonopy files do not establish which run supplied the geometry. Archives can optionally add a top-level `provenance` mapping to `phonopy.yaml` with `optimization_uuid`, `engine`, `pseudo_set` or `basis_set`. Each supplied value must match the candidate metadata. A missing candidate value prevents verification. The file readers do not infer a basis or pseudopotential set from the formula. When comparing calculations across different basis sets, check the archived metadata as well as the geometry.
+
+FLEUR requires a successful run and the final `Structural relaxation: Done` message in `out.error`, `out` or `stdout`. A stop after generating new displacements is intermediate. The reader prefers `struct-relax.xsf` and otherwise uses the relaxed positions from the displacement section embedded in `out.xml`. Without this evidence it leaves the link unconfirmed. Full cell vectors and Cartesian coordinates in Å and atomic numbers are kept in JSON and omitted from CSV.
 
 The report assigns q-points using candidates from all engines before applying `--engine`. Ambiguous or unattributed q-points remain available in the JSON and the Phonopy diagnostics. The frequency CSV follows the same date, status and formula filters as the summary CSV, using the path of the specific output stage. CRYSTAL reads the first usable phonon data from `PHONON.DAT`, `FREQ.DAT` or the stage output. The JSON and engine diagnostics retain rows that were excluded from the CSV by the strict filter or `--skip-errors`.
 

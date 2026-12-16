@@ -3,7 +3,8 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 import math
 
 import json
@@ -17,7 +18,7 @@ from dft_organizer.aiida_utils import extract_uuid_from_path
 from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 from dft_organizer.utils import detect_engine, get_table_string
-from dft_organizer.pricing import get_cloud_rate, get_cost
+from dft_organizer.pricing import get_cost
 from dft_organizer.crystal_parser import (
     parse_crystal_output,
     is_properties_output,
@@ -35,6 +36,10 @@ from dft_organizer.fleur_parser import (
     parse_phonon_output as parse_phonon_output_fleur,
 )
 
+
+
+if TYPE_CHECKING:
+    from aiida.orm import StructureData
 
 
 def _get_structure_from_uuid(uuid: str) -> StructureData:
@@ -239,6 +244,7 @@ def _enrich_summary_with_phonons(
     phonon_store: list[dict[str, Any]],
     engine: str,
     allow_side_files: bool = True,
+    phonon_cache: dict | None = None,
 ) -> None:
     """Detect phonon output files in the calculation directory, parse them,
     add compact phonon fields to ``summary`` in-place, and append detailed
@@ -259,9 +265,11 @@ def _enrich_summary_with_phonons(
 
     try:
         if engine == "crystal":
-            parsed = parse_crystal_phonons(
-                Path(summary["output_path"]), allow_side_files=allow_side_files
-            )
+            path = Path(summary["output_path"])
+            if phonon_cache is not None and path in phonon_cache:
+                parsed = phonon_cache[path]
+            else:
+                parsed = parse_crystal_phonons(path, allow_side_files=allow_side_files)
         elif engine == "fleur":
             parsed = parse_phonon_output_fleur(calc_dir)
         else:
@@ -357,6 +365,10 @@ def scan_calculations(
                 output_path=str(abacus_log),
                 calc_date=datetime.fromtimestamp(abacus_log.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             )
+            try:
+                summary["uuid"] = str(UUID(extract_uuid_from_path(abacus_log, root_path)))
+            except ValueError:
+                pass  # Plain file archives need not follow the AiiDA UUID layout.
             register_calculation(calculations, summary, calc_dir)
             if engine_type not in (None, "abacus"):
                 continue
@@ -387,7 +399,8 @@ def scan_calculations(
             for output_path, is_prop_stage, owns_side_files in stages:
                 calc_type = "properties" if is_prop_stage else "scf"
 
-                summary = parse_crystal_output(output_path)
+                phonon_cache = {}
+                summary = parse_crystal_output(output_path, phonon_cache=phonon_cache)
 
                 if calc_type == "scf" and summary.get("optgeom") is True:
                     calc_type = "optimise"
@@ -424,6 +437,7 @@ def scan_calculations(
                     phonon_store,
                     engine="crystal",
                     allow_side_files=owns_side_files,
+                    phonon_cache=phonon_cache,
                 )
                 if verbose:
                     print(f"{engine.upper()} OUTPUT FOUND IN {output_path}")
@@ -670,11 +684,14 @@ def save_reports(
         report.write_text("\n".join(abacus_errors) + "\n", encoding="utf-8")
         print(f"ABACUS error report saved to: {report}")
 
-    phonopy_errors = [
-        f"{row['output_path']}: {row['exit_message']}"
-        for row in summary_store
-        if row.get("source") == "phonopy" and row.get("exit_message")
-    ]
+    phonopy_errors = []
+    for row in summary_store:
+        if row.get("source") != "phonopy":
+            continue
+        reason = row.get("link_reason")
+        message = row.get("exit_message") or (reason if reason not in ("matched", "matched_provenance") else None)
+        if message:
+            phonopy_errors.append(f"{row['output_path']}: {message}")
     if phonopy_errors:
         report = save_dir / f"report_phonopy_{time_now}.txt"
         report.write_text("\n".join(phonopy_errors) + "\n", encoding="utf-8")

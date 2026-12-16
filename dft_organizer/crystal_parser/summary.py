@@ -169,6 +169,7 @@ def _crystal_result_ready(
     text: str,
     prop_stage: bool = False,
     allow_side_files: bool = True,
+    phonon_cache: dict | None = None,
 ) -> tuple[bool | None, str]:
     """Whether the required result of the run is present, and why it is not.
 
@@ -198,10 +199,12 @@ def _crystal_result_ready(
         present = _side_file_has_data(calc_dir / "ELASTIC.DAT")
         return present, "No elastic constants data (ELASTIC.DAT)"
     if subtype == "phonon":
-        present = parse_crystal_phonons(
+        parsed = parse_crystal_phonons(
             output_path, text=text, allow_side_files=allow_side_files
-        ) is not None
-        return present, "Frequency calculation produced no frequency block"
+        )
+        if phonon_cache is not None:
+            phonon_cache[output_path] = parsed
+        return parsed is not None, "Frequency calculation produced no frequency block"
     if prop_stage:
         return None, "No result file of a generic properties run"
     return energy is not None, "Calculation did not finish: no final energy"
@@ -303,7 +306,7 @@ def is_properties_output(path: Path) -> bool:
     return has_properties_marker and not has_scf_marker
 
 
-def _parse_properties_only(path: Path) -> dict:
+def _parse_properties_only(path: Path, phonon_cache: dict | None = None) -> dict:
     results: dict = {
         "bandgap": float("nan"),
         "duration": float("nan"),
@@ -336,7 +339,7 @@ def _parse_properties_only(path: Path) -> dict:
     results["program_finished"] = program_finished
     subtype = refine_crystal_properties_type(path.parent, path)
     result_ready, result_message = _crystal_result_ready(
-        path, subtype, False, None, None, content, prop_stage=True
+        path, subtype, False, None, None, content, prop_stage=True, phonon_cache=phonon_cache
     )
 
     duration_match = re.search(r"TOTAL CPU TIME\s*=\s*([\d.]+)", content)
@@ -498,14 +501,14 @@ def _crystal_unreadable(path: Path, error: Exception) -> dict:
     return round_floats(results, 2)
 
 
-def parse_crystal_output(path: Path) -> dict:
+def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dict:
     try:
         co = CRYSTOUT(str(path))
         content: dict = co.info
     except CRYSTOUT_Error as e:
         if "PROPERTIES output with insufficient information" in str(e):
             print(f"CRYSTAL OUTPUT file: {path} is PROPERTIES-only, parsing manually")
-            return round_floats(_parse_properties_only(path), 2)
+            return round_floats(_parse_properties_only(path, phonon_cache), 2)
         return _crystal_unreadable(path, e)
     except Exception as e:
         # pycrystal raises bare ValueError/KeyError/IndexError on damaged
@@ -597,7 +600,7 @@ def parse_crystal_output(path: Path) -> dict:
     )
     result_ready, result_message = _crystal_result_ready(
         path, subtype, optgeom, ion_converged, energy, text,
-        prop_stage=prop_stage, allow_side_files=allow_side_files,
+        prop_stage=prop_stage, allow_side_files=allow_side_files, phonon_cache=phonon_cache,
     )
 
     # seebeck

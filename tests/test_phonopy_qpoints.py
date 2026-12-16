@@ -286,3 +286,189 @@ def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):
     assert len(csv_lines) == 2
     report = next(output.glob("report_phonopy_*.txt")).read_text()
     assert "did not finish successfully" in report
+
+
+def _archive_reference(directory, atoms):
+    path = directory / "qpoints.yaml"
+    path.write_text(qpoints_text(atoms.cell.array))
+    points = [
+        {"symbol": symbol, "coordinates": xyz.tolist()}
+        for symbol, xyz in zip(atoms.get_chemical_symbols(), atoms.get_scaled_positions())
+    ]
+    (directory / "phonopy.yaml").write_text(yaml.safe_dump({
+        "primitive_cell": {"lattice": atoms.cell.array.tolist(), "points": points}
+    }))
+    return path
+
+
+def _optimization(atoms, name="old", date="2026-01-01"):
+    return {
+        **silicon_row(atoms.cell.array), "cell": atoms.cell.array.tolist(),
+        "positions": atoms.positions.tolist(), "numbers": atoms.numbers.tolist(),
+        "calc_type": "optimise", "output_path": name, "calc_date": date,
+    }
+
+
+@pytest.fixture
+def silicon_archive(tmp_path):
+    atoms = read_structure(FIXTURES / "abacus" / "relax_v310" / "STRU_ION_D")
+    return _archive_reference(tmp_path, atoms), atoms
+
+
+@pytest.mark.parametrize("newer_matches", [True, False])
+def test_unique_structure_match_beats_date_and_order(silicon_archive, newer_matches):
+    path, atoms = silicon_archive
+    other = atoms.copy()
+    other.positions[1, 0] += 0.03
+    old = _optimization(other if newer_matches else atoms)
+    new = _optimization(atoms if newer_matches else other, "new", "2026-02-01")
+    for candidates in ([old, new], [new, old]):
+        row = qpoints_summary(path, candidates)
+        assert row["linked_output_path"] == ("new" if newer_matches else "old")
+        assert row["optimise_link_confirmed"] is True
+        assert row["structure_matched"] is True
+        assert row["link_reason"] == "matched"
+
+
+def test_duplicate_optimizations_are_ambiguous(silicon_archive):
+    path, atoms = silicon_archive
+    row = qpoints_summary(path, [_optimization(atoms), _optimization(atoms, "copy")])
+    assert row["linked_output_path"] is None
+    assert row["optimise_link_confirmed"] is None
+    assert row["link_reason"] == "ambiguous_candidates"
+    assert row["exit_status"] == 0
+    assert "details" not in row
+
+
+@pytest.mark.parametrize("offset, expected", [(0.001, True), (0.03, False)])
+def test_distorted_supercell(silicon_archive, offset, expected):
+    path, atoms = silicon_archive
+    repeated = atoms.repeat(2)
+    repeated.positions[1, 0] += offset
+    row = qpoints_summary(path, [_optimization(repeated)])
+    assert row["optimise_link_confirmed"] is expected
+
+
+def test_common_origin_shift_and_atom_permutation(silicon_archive):
+    path, atoms = silicon_archive
+    atoms.translate([0.123, 2.45, -1.32])
+    row = qpoints_summary(path, [_optimization(atoms[::-1])])
+    assert row["optimise_link_confirmed"] is True
+
+
+def test_species_mismatch(silicon_archive):
+    path, atoms = silicon_archive
+    atoms[0].symbol = "Ge"
+    row = qpoints_summary(path, [_optimization(atoms)])
+    assert row["link_reason"] == "species_mismatch"
+    assert row["structure_matched"] is False
+
+
+@pytest.mark.parametrize("content", ["broken: [", "null", "primitive_cell: {}"])
+def test_invalid_phonopy_preserves_frequencies(silicon_archive, content):
+    path, atoms = silicon_archive
+    path.with_name("phonopy.yaml").write_text(content)
+    row = qpoints_summary(path, [_optimization(atoms)])
+    assert row["exit_status"] == 0
+    assert row["link_reason"] == "invalid_phonopy_yaml"
+    assert row["optimise_link_confirmed"] is False
+    assert row["details"]
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 0.0])
+def test_invalid_lattice(silicon_archive, value):
+    path, atoms = silicon_archive
+    data = yaml.safe_load(path.read_text())
+    data["reciprocal_lattice"] = np.diag([value, 1, 1]).tolist()
+    path.write_text(yaml.safe_dump(data))
+    assert parse_qpoints(path) is None
+    assert cell_volume(dict(_optimization(atoms), a=value)) is None
+
+
+def test_missing_relaxed_structure(silicon_archive):
+    path, atoms = silicon_archive
+    row = qpoints_summary(path, [dict(_optimization(atoms), positions=None)])
+    assert row["link_reason"] == "missing_relaxed_structure"
+    assert row["structure_matched"] is None
+
+
+def test_fleur_archived_relaxation(tmp_path):
+    from ase.io import read
+    from dft_organizer.reporting import scan_calculations
+
+    run = tmp_path / "run"
+    run.mkdir()
+    phonopy = tmp_path / "phonopy"
+    phonopy.mkdir()
+    xml = run / "out.xml"
+    text = (FIXTURES / "fleur" / "out.xml").read_text().replace('l_f="F"', 'l_f="T"')
+    forces = '<totalForcesOnRepresentativeAtoms units="Htr/bohr">' + "".join(
+        f'<forceTotal atomType="{i}" x="0" y="0" z="0" F_x="0" F_y="0" F_z="0"/>'
+        for i in (1, 2)
+    ) + '</totalForcesOnRepresentativeAtoms>'
+    text = text.replace("</iteration>", forces + "</iteration>")
+    displacement = ("<relaxation><displacements><displace>0 0 0</displace>"
+                    "<displace>0.001 0.001 0.001</displace></displacements>"
+                    '<relaxation-history><step energy="-1"><posforce>0 0 0 0 0 0</posforce>'
+                    "<posforce>0 0 0 0 0 0</posforce></step></relaxation-history></relaxation>")
+    xml.write_text(text.replace("</fleurInput>", displacement + "</fleurInput>"))
+    log = run / "out.error"
+    log.write_text("Run finished successfully\nStructural relaxation: Done\n")
+    atoms = read(xml, format="fleur-outxml")
+    _archive_reference(phonopy, atoms)
+    rows, *_ = scan_calculations(tmp_path, verbose=False)
+    relaxation = next(row for row in rows if row["calc_type"] == "optimise")
+    assert relaxation["positions"] == atoms.positions.tolist()
+    assert relaxation["cell"] == atoms.cell.array.tolist()
+    assert relaxation["numbers"] == atoms.numbers.tolist()
+    assert next(row for row in rows if row["calc_type"] == "phonon")["optimise_link_confirmed"]
+    log.write_text("Structural relaxation: Done\nRun finished successfully\n"
+                   "Structural relaxation: new displacements generated\n")
+    rows, *_ = scan_calculations(tmp_path, verbose=False)
+    assert next(row for row in rows if row["calc_type"] == "phonon")["optimise_link_confirmed"] is False
+    log.write_text("Structural relaxation: Done\n")
+    xml.write_text(text)
+    rows, *_ = scan_calculations(tmp_path, verbose=False)
+    assert next(row for row in rows if row["calc_type"] == "phonon")["link_reason"] == "missing_relaxed_structure"
+
+    atoms.write(run / "struct-relax.xsf")
+    rows, *_ = scan_calculations(tmp_path, verbose=False)
+    assert next(row for row in rows if row["calc_type"] == "phonon")["optimise_link_confirmed"]
+
+    (run / "struct-relax.xsf").write_text("truncated")
+    rows, *_ = scan_calculations(tmp_path, verbose=False)
+    relaxation = next(row for row in rows if row["calc_type"] == "optimise")
+    assert relaxation["chemical_formula"] == "Cu2O"
+    assert "struct-relax.xsf" in relaxation["structure_error"]
+    assert next(row for row in rows if row["calc_type"] == "phonon")["optimise_link_confirmed"] is False
+
+
+def test_explicit_provenance_disambiguates_only_consistent_metadata(silicon_archive):
+    path, atoms = silicon_archive
+    archive = path.with_name("phonopy.yaml")
+    data = yaml.safe_load(archive.read_text())
+    uuid = "12007661-8ac8-40db-a81b-4a2d0b550823"
+    data["provenance"] = {"optimization_uuid": uuid, "engine": "abacus", "pseudo_set": "A"}
+    archive.write_text(yaml.safe_dump(data))
+    first = dict(_optimization(atoms), uuid=uuid.replace("-", ""), pseudo_set="A")
+    second = dict(_optimization(atoms, "copy"), uuid="52007661-8ac8-40db-a81b-4a2d0b550823")
+    row = qpoints_summary(path, [first, second])
+    assert row["linked_output_path"] == "old"
+    assert row["provenance_confirmed"] is True
+    first["pseudo_set"] = "B"
+    row = qpoints_summary(path, [first, second])
+    assert row["linked_output_path"] is None
+    assert row["structure_matched"] is True
+    assert row["provenance_confirmed"] is False
+
+
+def test_nonfinite_reference_and_relaxed_sites(silicon_archive):
+    path, atoms = silicon_archive
+    candidate = _optimization(atoms)
+    candidate["positions"][0][0] = float("nan")
+    assert qpoints_summary(path, [candidate])["link_reason"] == "invalid_relaxed_structure"
+    archive = path.with_name("phonopy.yaml")
+    data = yaml.safe_load(archive.read_text())
+    data["primitive_cell"]["points"][0]["coordinates"][0] = float("inf")
+    archive.write_text(yaml.safe_dump(data))
+    assert qpoints_summary(path, [candidate])["link_reason"] == "invalid_phonopy_yaml"
