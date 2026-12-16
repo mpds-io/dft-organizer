@@ -18,6 +18,8 @@ Install via pip: `pip install .`
 
 AiiDA is an optional dependency: reports read from files work without it. Install the extra `aiida` (`pip install .[aiida]`) for the commands that read the AiiDA database (`dft-export-aiida`, `dft-report-aiida`, `dft-report-phonons`).
 
+Note: the ABACUS file parsers come from the private `aiida-abacus` Bitbucket repository, pinned at 0.3.3. Installing dft-organizer therefore needs an SSH key for Bitbucket even when only CRYSTAL and FLEUR reports are planned. Use exactly that version: with aiida-abacus 0.3.1 four test modules fail on import. Splitting the ABACUS parsers into an optional extra of their own is tracked separately.
+
 
 ## Command-line Interface
 
@@ -90,7 +92,7 @@ ABACUS calculations are read from their files, so no AiiDA profile is needed. Ex
 - A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`. Note that the retrieved files of an SCF run do not always contain the input structure file: aiida-abacus does not retrieve `STRU` for ABACUS 3.11, so such rows have no formula in the file-based report until the database provides the input structure.
 - The JSON also keeps the cell, atomic positions, forces, stress and the calculations that failed.
 
-The ABACUS logs and structure files are parsed by the `aiida-abacus` package. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
+The ABACUS logs and structure files are parsed by the `aiida-abacus` package, version 0.3.3 or newer. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
 
 
 ### CRYSTAL and FLEUR reports from files
