@@ -49,8 +49,13 @@ from dft_organizer.reporting import generate_reports_only
     default=False,
     help="Disable the strict CSV filter (by default, rows with exit_status != 0 or no chemical_formula are dropped from the CSV; JSON keeps everything).",
 )
+@click.option(
+    "--require-scf-convergence/--no-require-scf-convergence",
+    default=False,
+    help="Keep only scf/optimise rows with confirmed electronic SCF convergence in the CSV; stages without their own SCF and the JSON are unaffected.",
+)
 
-def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_date: str | None, calc_type: str | None, no_strict_filter: bool, engine: str | None) -> None:
+def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_date: str | None, calc_type: str | None, no_strict_filter: bool, engine: str | None, require_scf_convergence: bool) -> None:
     """
     Generate summary CSV and error reports without archiving.
     """
@@ -63,6 +68,7 @@ def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_
         calculation_type=calc_type or "all",
         strict_filter=not no_strict_filter,
         engine_type=engine,
+        require_scf_conv=require_scf_convergence,
     )
 
 

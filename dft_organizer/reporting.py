@@ -565,6 +565,16 @@ def _skip_error_row(row: dict) -> bool:
     return False
 
 
+def _unconfirmed_scf_row(row: dict) -> bool:
+    """A row --require-scf-convergence drops from the CSV: an SCF or an
+    optimization whose electronic convergence is not confirmed. Stages that
+    do not run an SCF of their own (properties, frequency calculations,
+    Phonopy q-points) and rows without the field keep their place."""
+    if row.get("calc_type") not in ("scf", "optimise") or "scf_converged" not in row:
+        return False
+    return row.get("scf_converged") is not True
+
+
 def save_reports(
     root_path: Path,
     summary_store: list[dict],
@@ -574,6 +584,7 @@ def save_reports(
     output_dir: Path | None = None,
     strict_filter: bool = True,
     skip_errors: bool = False,
+    require_scf_conv: bool = False,
 ) -> None:
     time_now = datetime.now().strftime("%Y_%m_%d_%H_%M_%S")
     save_dir = Path(output_dir) if output_dir else root_path.parent
@@ -605,6 +616,12 @@ def save_reports(
             dropped = before - len(csv_store)
             if dropped:
                 print(f"Skip errors: dropped {dropped} failed rows from the CSV (kept in JSON and error reports)")
+        if require_scf_conv:
+            before = len(csv_store)
+            csv_store = [s for s in csv_store if not _unconfirmed_scf_row(s)]
+            dropped = before - len(csv_store)
+            if dropped:
+                print(f"SCF filter: dropped {dropped} rows without confirmed SCF convergence from the CSV (kept in JSON and error reports)")
         if not csv_store:
             print("No rows passed the strict filter; CSV not written.")
         else:
@@ -804,7 +821,7 @@ def generate_report_for_uuid(root_dir: Path, uuid: str) -> dict:
         return None
 
 
-def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool = False, calculation_type: str = "all", output_dir: Path | None = None, engine_type: str | None = None, from_date: str | None = None, strict_filter: bool = True) -> None:
+def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool = False, calculation_type: str = "all", output_dir: Path | None = None, engine_type: str | None = None, from_date: str | None = None, strict_filter: bool = True, require_scf_conv: bool = False) -> None:
     """
     Scan a calculation tree, print a short summary to stdout
     and save a summary CSV plus error reports.
@@ -816,6 +833,8 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
     - from_date: Only include calculations modified on or after this date (YYYY-MM-DD).
     - strict_filter: When True (default), drop rows with exit_status != 0 or no
       chemical_formula from the CSV only (JSON keeps everything).
+    - require_scf_conv: When True, also drop scf/optimise rows whose
+      scf_converged is not True from the CSV only (JSON keeps everything).
     """
     root_path = Path(root_dir).resolve()
     if not root_path.exists():
@@ -860,7 +879,7 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
                 else:
                     error_dict.pop(message)
 
-    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter, skip_errors=skip_errors)
+    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter, skip_errors=skip_errors, require_scf_conv=require_scf_conv)
 
     print("\n" + "=" * 60)
     print("REPORTS GENERATION COMPLETE")

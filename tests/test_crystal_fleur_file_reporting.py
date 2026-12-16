@@ -492,6 +492,97 @@ def test_skip_errors_drops_rows_with_unknown_status(tmp_path):
     assert not csv_files
 
 
+def test_require_scf_convergence_keeps_only_confirmed_rows(tmp_path):
+    from dft_organizer.reporting import save_reports
+
+    rows = [
+        {"engine": "crystal", "calc_type": "scf", "exit_status": 0, "scf_converged": True,
+         "chemical_formula": "Si", "output_path": "crystal_confirmed"},
+        {"engine": "crystal", "calc_type": "scf", "exit_status": 0, "scf_converged": None,
+         "chemical_formula": "Si", "output_path": "crystal_unknown"},
+        {"engine": "fleur", "calc_type": "optimise", "exit_status": 0, "scf_converged": None,
+         "chemical_formula": "Cu2O", "output_path": "fleur_unknown"},
+        {"engine": "abacus", "calc_type": "scf", "exit_status": 0, "scf_converged": False,
+         "chemical_formula": "Si", "output_path": "abacus_unconverged"},
+        {"engine": "abacus", "calc_type": "scf", "exit_status": 0, "scf_converged": True,
+         "chemical_formula": "Si", "output_path": "abacus_confirmed"},
+        {"source": "phonopy", "calc_type": "phonon", "exit_status": 0, "has_phonons": False,
+         "chemical_formula": "Si", "output_path": "phonopy_row"},
+        {"engine": "crystal", "calc_type": "phonon", "exit_status": 0, "scf_converged": None,
+         "chemical_formula": "Si", "output_path": "crystal_frequencies"},
+    ]
+
+    save_reports(tmp_path, rows, {}, {}, output_dir=tmp_path / "plain")
+    with next((tmp_path / "plain").glob("summary_*.csv")).open() as stream:
+        paths = {row["output_path"] for row in csv.DictReader(stream)}
+    assert paths == {row["output_path"] for row in rows}
+
+    save_reports(tmp_path, rows, {}, {}, output_dir=tmp_path / "strict_scf", require_scf_conv=True)
+    with next((tmp_path / "strict_scf").glob("summary_*.csv")).open() as stream:
+        paths = {row["output_path"] for row in csv.DictReader(stream)}
+    assert paths == {"crystal_confirmed", "abacus_confirmed", "phonopy_row", "crystal_frequencies"}
+    # the JSON keeps every row for diagnosis
+    assert len(read_json_rows(tmp_path / "strict_scf")) == len(rows)
+
+
+def test_require_scf_convergence_drops_unconfirmed_fleur_rows(tmp_path):
+    # The FLEUR row of the PR review: a normal completion with no readable
+    # SCF threshold. It stays by default and leaves the CSV with the flag,
+    # while its attributed Phonopy row and frequencies are unaffected
+    data = tmp_path / "calculations"
+    fleur_dir = data / "group_a" / "fleur_run"
+    phonopy_dir = data / "group_a" / "PhonopyCalculation"
+    crystal_dir = data / "group_b" / "crystal"
+    abacus_dir = data / "group_b" / "abacus"
+    for directory in (fleur_dir, phonopy_dir, crystal_dir, abacus_dir):
+        directory.mkdir(parents=True)
+    shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
+    shutil.copy(DATA / "abacus" / "relax_v310" / "running_cell-relax.log", abacus_dir / "running_cell-relax.log")
+    shutil.copy(DATA / "abacus" / "relax_v310" / "STRU_ION_D", abacus_dir / "STRU_ION_D")
+    shutil.copy(CRYSTAL / "optimise_converged_OUTPUT", crystal_dir / "OUTPUT")
+    cell = fleur_cell(tmp_path)
+    reciprocal = np.linalg.inv(cell).T
+    (phonopy_dir / "qpoints.yaml").write_text(yaml.safe_dump({
+        "nqpoint": 1,
+        "natom": 6,
+        "reciprocal_lattice": reciprocal.tolist(),
+        "phonon": [{"q-position": [0, 0, 0], "band": [{"#": i, "frequency": 5.0} for i in range(1, 19)]}],
+    }))
+    output = tmp_path / "reports"
+
+    result = CliRunner().invoke(cli, ["--path", str(data), "--output-dir", str(output)])
+    assert result.exit_code == 0, (result.output, result.exception)
+    rows = read_json_rows(output)
+    fleur_row = next(row for row in rows if row["engine"] == "fleur")
+    assert fleur_row["scf_converged"] is None
+    assert fleur_row["exit_status"] == 0
+    csv_text = next(output.glob("summary_*.csv")).read_text()
+    assert str(fleur_dir / "out.xml") in csv_text
+
+    output = tmp_path / "reports_scf"
+    result = CliRunner().invoke(
+        cli, ["--path", str(data), "--require-scf-convergence", "--output-dir", str(output)]
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+
+    with next(output.glob("summary_*.csv")).open() as stream:
+        summary_paths = {row["output_path"] for row in csv.DictReader(stream)}
+    # the Phonopy row keeps the fleur path only in its linked_output_path
+    # column; the FLEUR row itself is gone
+    assert str(fleur_dir / "out.xml") not in summary_paths
+    assert str(crystal_dir / "OUTPUT") in summary_paths
+    assert str(abacus_dir / "running_cell-relax.log") in summary_paths
+    assert str(phonopy_dir / "qpoints.yaml") in summary_paths
+    with next(output.glob("phonon_summary_*.csv")).open() as stream:
+        phonon_rows = list(csv.DictReader(stream))
+    # the phonon table holds only the Phonopy row: the dropped FLEUR row
+    # leaves no frequencies behind
+    assert len(phonon_rows) == 18
+    assert {row["output_path"] for row in phonon_rows} == {str(phonopy_dir / "qpoints.yaml")}
+    # the dropped FLEUR row stays visible in the JSON
+    assert str(fleur_dir / "out.xml") in {row["output_path"] for row in read_json_rows(output)}
+
+
 def fleur_cell(tmp_path: Path) -> np.ndarray:
     from ase.io import read
 
