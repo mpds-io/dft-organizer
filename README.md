@@ -106,6 +106,21 @@ CRYSTAL and FLEUR calculations are read from their `OUTPUT` / `out.xml` files, s
 
 A damaged `OUTPUT` or `out.xml` no longer fails the whole report: a truncated `out.xml` is still recognized as FLEUR, and the row becomes a placeholder with the parse error in `exit_message`. FLEUR rows also consult the neighboring `out.error`: the LAST terminal message decides, so a fatal marker (`MPI_ABORT`, `juDFT`) after a success marker still confirms an interruption, and a negative walltime is treated as unusable. The same check applies to the text `out` fallback. A syntactically complete `out.xml` still counts as unfinished when it lacks the `endDateAndTime` completion marker (and `out.error` does not report a successful run). A text-only FLEUR run (`out` instead of `out.xml`) is reported from the `total energy=` and `Total execution time` lines it prints.
 
+#### Phonopy files without AiiDA
+
+Install the optional file reader and scan the directory containing the Phonopy jobs.
+
+```bash
+pip install '.[phonopy]'
+dft-report --no-aiida --path /path/to/phonopy/jobs --calc-type phonon --skip-errors --output-dir ./reports
+```
+
+When a directory contains both `phonopy.yaml` and `force_constants.hdf5`, the shared scanner for `dft-report` and `dft-pack archive` reconstructs the frequencies in memory. An explicit `qpoints.yaml` takes precedence even if incomplete, so a failed run remains visible. The HDF5 reader accepts full matrices and compact matrices with a matching `p2s_map`. It expects lengths in angstrom and force constants in eV/angstrom².
+
+The summary includes the 8×8×8 mesh statistics, up to 12 optical Γ frequencies in cm⁻¹, zero-point energy and thermodynamic properties at 300 K. The frequency CSV contains one row per irreducible q-point and branch in THz. As in the custom WorkChain integration, irreducible points have equal weight and imaginary frequencies enter the thermal calculation by magnitude. Inspect `n_imaginary` (below −1.67 cm⁻¹) before interpreting thermal results. No non-analytical correction is applied. The reader keeps the original fractional coordinates to preserve the indexing of the stored force constants.
+
+The timestamp is the HDF5 modification time. A UUID reconstructed from the directory path identifies the Phonopy job. The file pair alone cannot establish the DFT engine or optimization history, so `provenance_status` stays `unverified` and engine-specific scans omit these rows. When sequential placeholder elements conflict with all site masses, `formula_source=inferred_from_masses` flags a tentative formula based on unique mass matches. Check these assignments against the original structure.
+
 #### How q-points are linked to an optimization
 
 The reader requires positive integer `nqpoint` and `natom`, exactly `nqpoint` entries and exactly `3 × natom` finite frequencies at each q-point. Invalid files produce a diagnostic and no frequency rows. Both `dft-pack archive` and `dft-report` apply the same summary and frequency CSV filters.

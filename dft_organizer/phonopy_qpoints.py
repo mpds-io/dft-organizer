@@ -455,6 +455,7 @@ def append_details(row: dict, phonon_store: list[dict]) -> None:
     """Add the frequency of every mode of an identified q-points row to the phonon table."""
     for detail in row["details"]:
         phonon_store.append({
+            "uuid": row.get("uuid"),
             "engine": row["engine"],
             "chemical_formula": row["chemical_formula"],
             "output_path": row["output_path"],

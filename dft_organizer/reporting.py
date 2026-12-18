@@ -19,6 +19,7 @@ from dft_organizer.abacus_parser import (
 )
 from dft_organizer.json_utils import json_safe
 from dft_organizer.aiida_utils import extract_uuid_from_path
+from dft_organizer.phonopy_files import force_constants_summary
 from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 from dft_organizer.utils import detect_engine, get_table_string
@@ -357,6 +358,8 @@ def scan_calculations(
         current_dir = Path(dirpath)
         if "qpoints.yaml" in filenames and (current_dir / "qpoints.yaml").is_file():
             phonopy_files.append(current_dir / "qpoints.yaml")
+        elif "force_constants.hdf5" in filenames and "phonopy.yaml" in filenames:
+            phonopy_files.append(current_dir / "force_constants.hdf5")
         abacus_log = find_abacus_log(current_dir, filenames)
         if abacus_log:
             if current_dir.name.startswith("OUT.") and find_abacus_log(
@@ -494,7 +497,12 @@ def scan_calculations(
 
     if calculation_type in ("all", "phonon"):
         for path in phonopy_files:
-            row = qpoints_summary(path, calculations.get(path.parent.parent, []))
+            if path.name == "force_constants.hdf5":
+                if engine_type:
+                    continue  # These two files cannot identify the DFT engine.
+                row = force_constants_summary(path)
+            else:
+                row = qpoints_summary(path, calculations.get(path.parent.parent, []))
             # Keep unattributed rows for diagnostics. A matched result belongs
             # to the engine determined from the complete group.
             if engine_type and row.get("engine") not in (None, engine_type):
