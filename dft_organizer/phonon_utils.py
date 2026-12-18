@@ -230,6 +230,20 @@ def extract_frequencies_from_workchain(
     }
 
 
+def _phonon_thermo():
+    try:
+        from ab_initio_calculations.calculations import phonon_thermo
+    except ModuleNotFoundError as exc:
+        if exc.name != "ab_initio_calculations":
+            raise
+        raise ImportError(
+            "Phonon thermodynamics requires Python 3.11+ and a local checkout of "
+            "ab_initio_calculations. Run pip install /path/to/ab_initio_calculations "
+            "'.[phonons]' from the dft-organizer repository."
+        ) from exc
+    return phonon_thermo
+
+
 def integrate_frequencies(
     freqs_cm1: np.ndarray,
     t_max: int = 1000,
@@ -240,38 +254,31 @@ def integrate_frequencies(
     threshold: float = DEFAULT_THRESHOLD_CM1,
 ) -> dict[str, Any]:
     """Integrate phonon thermodynamic properties from frequency array."""
-    from ab_initio_calculations.calculations.phonon_thermo import (
-        THZ_TO_CM1,
-        Constants,
-        _MockMesh,
-        _integrate_one_ase,
-    )
+    thermo = _phonon_thermo()
 
     n_qpoints = freqs_cm1.shape[0]
     n_imag = int(np.sum(freqs_cm1 < threshold))
 
-    freqs_thz = freqs_cm1 / THZ_TO_CM1
+    freqs_thz = freqs_cm1 / thermo.THZ_TO_CM1
     weights = np.ones(n_qpoints, dtype=int)
 
     if method == "phonopy":
         from phonopy.phonon.thermal_properties import ThermalProperties as PhTP
 
-        mesh_obj = _MockMesh(freqs_thz, weights)
+        mesh_obj = thermo._MockMesh(freqs_thz, weights)
         tp = PhTP(mesh_obj, pretend_real=True)
         tp.run(t_min=t_min, t_max=t_max, t_step=t_step)
         temps, fe, entropy, cv = tp.thermal_properties
         zpe = float(tp.zero_point_energy)
     elif method == "custom":
-        from ab_initio_calculations.calculations.phonon_thermo import ThermalProperties
-
-        eigs = (freqs_thz / Constants.VaspToTHz) ** 2
-        tp = ThermalProperties(eigs, weights)
+        eigs = (freqs_thz / thermo.Constants.VaspToTHz) ** 2
+        tp = thermo.ThermalProperties(eigs, weights)
         tp.set_thermal_properties(t_step=t_step, t_max=t_max, t_min=t_min)
         arr = tp.get_thermal_properties()
         temps, fe, entropy, cv = arr[0], arr[1], arr[2], arr[3]
         zpe = float(tp.get_zero_point_energy())
     elif method == "ase":
-        res = _integrate_one_ase(freqs_thz, t_max, t_step, t_min)
+        res = thermo._integrate_one_ase(freqs_thz, t_max, t_step, t_min)
         tp_arr = res["thermal_properties"]
         temps = tp_arr[:, 0]
         fe = tp_arr[:, 1]
@@ -863,9 +870,7 @@ def extract_frequencies_from_crystal_calc(pk: int) -> dict[str, Any]:
 
     freqs_thz_arr = np.array(qpoints_freqs)
     # Convert THz → cm⁻¹
-    from ab_initio_calculations.calculations.phonon_thermo import THZ_TO_CM1
-
-    freqs_cm1 = freqs_thz_arr * THZ_TO_CM1
+    freqs_cm1 = freqs_thz_arr * _phonon_thermo().THZ_TO_CM1
 
     n_imag = int(np.sum(freqs_cm1 < DEFAULT_THRESHOLD_CM1))
 

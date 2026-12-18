@@ -11,12 +11,6 @@ import io
 import re
 from pathlib import Path
 
-from aiida_abacus.parsers.raw_parsers import (
-    AbacusRawParser,
-    InternalParametersParser,
-    StruParser,
-    order_stru_candidates,
-)
 from ase import Atoms
 
 from dft_organizer.ase_utils import get_formula
@@ -25,6 +19,20 @@ from dft_organizer.structures import composition_n_atoms, get_space_group_robust
 LOG_NAME = re.compile(r"running_(scf|relax|cell-relax)\.log")
 BANNER = re.compile(r"^[ \t]*ABACUS v[^\n]*$", re.MULTILINE)
 DEFAULT_STRU = "STRU"
+
+
+def _raw_parsers():
+    try:
+        from aiida_abacus.parsers import raw_parsers
+    except ModuleNotFoundError as exc:
+        if exc.name != "aiida_abacus":
+            raise
+        raise ImportError(
+            "ABACUS parsing requires Python 3.10+ and the abacus extra. "
+            "Install with pip install '.[abacus]' from the repository root "
+            "using SSH access to the private Bitbucket repository."
+        ) from exc
+    return raw_parsers
 
 
 def find_abacus_log(directory: Path, filenames: list[str]) -> Path | None:
@@ -40,7 +48,7 @@ def find_abacus_log(directory: Path, filenames: list[str]) -> Path | None:
 
 
 def read_structure(path: Path) -> Atoms:
-    cell, positions, species = StruParser(path).parse()
+    cell, positions, species = _raw_parsers().StruParser(path).parse()
     return Atoms(symbols=species, cell=cell, positions=positions, pbc=True)
 
 
@@ -64,7 +72,7 @@ def structure_fields(atoms: Atoms) -> dict:
 
 def parse_abacus_log(text: str, mode: str) -> dict:
     """Summarize one ABACUS ``running_*.log``; ``mode`` is the calculation type."""
-    results = AbacusRawParser(io.StringIO(text)).parse()
+    results = _raw_parsers().AbacusRawParser(io.StringIO(text)).parse()
     try:
         energy = float(results["total_energy"]) if results.get("total_energy") else None
     except ValueError:
@@ -111,7 +119,7 @@ def _input_stru_file(directories: list[Path]) -> str:
             continue
         try:
             return Path(
-                InternalParametersParser(path).parse().get("stru_file") or DEFAULT_STRU
+                _raw_parsers().InternalParametersParser(path).parse().get("stru_file") or DEFAULT_STRU
             ).name
         except (OSError, ValueError, IndexError):
             break
@@ -123,7 +131,7 @@ def _find_structure(directories: list[Path], mode: str) -> Path | None:
     if mode == "scf":
         names = [_input_stru_file(directories), DEFAULT_STRU, "STRU_FINAL"]
     else:
-        names = order_stru_candidates(
+        names = _raw_parsers().order_stru_candidates(
             sorted(
                 path.name
                 for directory in directories

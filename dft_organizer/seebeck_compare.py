@@ -31,6 +31,8 @@ MPDS reference CSV (``mpds_dir``):
   e.g. ``"CuAlSi"`` matches across both sources.
 """
 
+from __future__ import annotations
+
 import json
 import re
 import math

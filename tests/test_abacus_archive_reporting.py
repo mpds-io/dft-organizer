@@ -3,6 +3,8 @@ import shutil
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("aiida_abacus")
 from click.testing import CliRunner
 
 from dft_organizer.cli.report_cli import cli
