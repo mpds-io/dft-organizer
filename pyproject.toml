@@ -11,9 +11,11 @@ dependencies = [
     "py7zr",
     "pycrystal",
     "pg8000",
-    "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
+    "numpy",
+    "ase",
+    "spglib>=2.5",
+    "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",
-    "ab_initio_calculations",
 ]
 requires-python = ">=3.9"
 classifiers = [
@@ -31,6 +33,18 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Chemistry",
     "Topic :: Scientific/Engineering :: Physics",
     "Topic :: Scientific/Engineering :: Information Analysis"
+]
+
+[project.optional-dependencies]
+abacus = [
+    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@0.3.3",
+]
+aiida = [
+    "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
+]
+phonons = [
+    "phonopy",
+    "ab_initio_calculations",
 ]
 
 [project.scripts]

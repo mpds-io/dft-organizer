@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 from datetime import datetime
 from pathlib import Path
@@ -7,15 +9,14 @@ import math
 import json
 import polars as pl
 
-from aiida import load_profile as load_aiida_profile
-from aiida.orm import load_node, StructureData
 import pg8000
 import numpy as np
 
+from dft_organizer.abacus_parser import find_abacus_log, parse_abacus_output
 from dft_organizer.aiida_utils import extract_uuid_from_path
+from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 from dft_organizer.utils import detect_engine, get_table_string
-from dft_organizer.aiida.reporting import _extract_mpds_id_from_provenance
 from dft_organizer.pricing import get_cloud_rate, get_cost
 from dft_organizer.crystal_parser import (
     parse_crystal_output,
@@ -33,15 +34,13 @@ from dft_organizer.fleur_parser import (
     save_report as save_report_fleur,
     parse_phonon_output as parse_phonon_output_fleur,
 )
-from dft_organizer.aiida.aiida_links_tree import (
-    load_db_config,
-    fetch_tree_from_db,
-    find_first_last_structure_uuids,
-)
+
 
 
 def _get_structure_from_uuid(uuid: str) -> StructureData:
     """Upload StructureData node by UUID"""
+    from aiida.orm import StructureData, load_node
+
     node = load_node(uuid)
     if isinstance(node, StructureData):
         return node
@@ -74,6 +73,11 @@ def enrich_with_aiida_data(summary_store: list[dict[str, Any]]) -> None:
     Skips if uuid missing or node not loadable (sets fields to None).
     Modifies summary_store in-place.
     """
+    from aiida import load_profile as load_aiida_profile
+    from aiida.orm import load_node
+
+    from dft_organizer.aiida.reporting import _extract_mpds_id_from_provenance
+
     load_aiida_profile()
 
     for summary in summary_store:
@@ -164,6 +168,17 @@ def enrich_fleur_with_displacement(summary_store: list[dict[str, Any]]) -> None:
     'sum_sq_disp', 'rmsd_disp',
     Modifies summary_store in-place.
     """
+    if not any(row.get("engine") == "fleur" for row in summary_store):
+        return
+    from aiida import load_profile as load_aiida_profile
+    from aiida.orm import load_node
+
+    from dft_organizer.aiida.aiida_links_tree import (
+        fetch_tree_from_db,
+        find_first_last_structure_uuids,
+        load_db_config,
+    )
+
     load_aiida_profile()
     db_cfg = load_db_config()
     conn = pg8000.connect(**db_cfg)
@@ -346,13 +361,13 @@ def scan_calculations(
     - verbose: Whether to print summaries to stdout.
     - skip_errors: Whether to skip entries with parsing errors in the summary.
     - calculation_type: Filter by calculation type: "all", "optimise", "scf", "properties".
-    - engine_type: Filter by engine: None (all), "crystal", or "fleur".
+    - engine_type: Filter by engine: None (all), "crystal", "fleur", or "abacus".
 
     Returns a 4-tuple ``(summary_store, error_dict_crystal, error_dict_fleur, phonon_store)``.
     """
     root_path = Path(root_dir).resolve()
 
-    valid_engines = {"crystal", "fleur"}
+    valid_engines = {"crystal", "fleur", "abacus"}
     if engine_type is not None and engine_type not in valid_engines:
         raise ValueError(f"engine_type must be one of {valid_engines} or None, got: {engine_type!r}")
 
@@ -360,9 +375,38 @@ def scan_calculations(
     error_dict_crystal: dict = {}
     error_dict_fleur: dict = {}
     phonon_store: list[dict[str, Any]] = []
+    phonopy_files: list[Path] = []
+    calculations: dict[Path, list[dict]] = {}
 
     for dirpath, dirnames, filenames in os.walk(root_path, topdown=False):
         current_dir = Path(dirpath)
+        if "qpoints.yaml" in filenames and (current_dir / "qpoints.yaml").is_file():
+            phonopy_files.append(current_dir / "qpoints.yaml")
+        abacus_log = find_abacus_log(current_dir, filenames)
+        if abacus_log:
+            if current_dir.name.startswith("OUT.") and find_abacus_log(
+                current_dir.parent, [abacus_log.name]
+            ):
+                continue
+            if engine_type not in (None, "abacus"):
+                continue
+            summary = parse_abacus_output(abacus_log)
+            calc_dir = current_dir.parent if current_dir.name.startswith("OUT.") else current_dir
+            summary.update(
+                engine="abacus",
+                output_path=str(abacus_log),
+                calc_date=datetime.fromtimestamp(abacus_log.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+            )
+            register_calculation(calculations, summary, calc_dir)
+            if calculation_type not in ("all", summary["calc_type"]):
+                continue
+            if skip_errors and summary["exit_status"] != 0:
+                continue
+            summary_store.append(summary)
+            if verbose:
+                print(f"ABACUS OUTPUT FOUND IN {abacus_log}")
+                print(get_table_string(summary))
+            continue
         if current_dir == root_path:
             continue
 
@@ -395,15 +439,15 @@ def scan_calculations(
                 if refined != "properties":
                     calc_type = refined
 
-            if calculation_type != "all" and calc_type != calculation_type:
-                continue
-
             summary["output_path"] = str(output_path)
             summary["engine"] = engine
             summary["calc_type"] = calc_type
             summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
+            register_calculation(calculations, summary, current_dir)
+            if calculation_type != "all" and calc_type != calculation_type:
+                continue
             if skip_errors and math.isnan(summary.get('duration', float('nan'))):
                 continue
             summary_store.append(summary)
@@ -430,6 +474,7 @@ def scan_calculations(
             summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
+            register_calculation(calculations, summary, current_dir)
             if skip_errors and math.isnan(summary.get('duration', float('nan'))):
                 continue
             summary_store.append(summary)
@@ -447,9 +492,19 @@ def scan_calculations(
                 current_dir, filenames, error_dict_fleur
             )
 
+    if calculation_type in ("all", "phonon"):
+        for path in phonopy_files:
+            row = qpoints_summary(path, calculations.get(path.parent.parent, []))
+            if "details" in row:
+                append_details(row, phonon_store)
+            if not skip_errors or row["exit_status"] == 0:
+                summary_store.append(row)
+
     if aiida and summary_store:
-        enrich_fleur_with_displacement(summary_store)
-        enrich_with_aiida_data(summary_store)
+        aiida_rows = [row for row in summary_store if row["engine"] != "abacus"]
+        if aiida_rows:
+            enrich_fleur_with_displacement(aiida_rows)
+            enrich_with_aiida_data(aiida_rows)
 
         for summary in summary_store:
             if summary.get("engine") == "fleur" and summary.get("calc_type") == "scf":
@@ -552,6 +607,7 @@ def save_reports(
                 "MAXCYCLE", "TOLDEE", "TOLLDENS", "TOLLGRID", "SHRINK",
                 "t1", "t5", "k", "H", "smear", "spin", "TOLINTEG",
                 "positions", "cell", "numbers", "symbols", "mpds_id",
+                "final_forces", "final_stress", "details",
             }
             flat_summary = []
             for row in csv_store:
@@ -571,7 +627,7 @@ def save_reports(
                     continue
 
             if flat_summary:
-                df = pl.DataFrame(flat_summary)
+                df = pl.DataFrame(flat_summary, infer_schema_length=None)
                 _drop_cols = {"positions", "cell", "numbers", "symbols", "mpds_id"}
                 df = df.drop(
                     [col for col in df.columns if col in _drop_cols or df[col].null_count() == df.height]
@@ -602,6 +658,26 @@ def save_reports(
                 print(f"Phonon summary CSV saved to: {phonon_csv}")
             except Exception as e:
                 print(f"Failed to write phonon_summary CSV: {e}")
+
+    abacus_errors = [
+        f"{row['output_path']}: {row.get('exit_message') or row.get('structure_error')}"
+        for row in summary_store
+        if row.get("engine") == "abacus" and (row.get("exit_message") or row.get("structure_error"))
+    ]
+    if abacus_errors:
+        report = save_dir / f"report_abacus_{time_now}.txt"
+        report.write_text("\n".join(abacus_errors) + "\n", encoding="utf-8")
+        print(f"ABACUS error report saved to: {report}")
+
+    phonopy_errors = [
+        f"{row['output_path']}: {row['exit_message']}"
+        for row in summary_store
+        if row.get("source") == "phonopy" and row.get("exit_message")
+    ]
+    if phonopy_errors:
+        report = save_dir / f"report_phonopy_{time_now}.txt"
+        report.write_text("\n".join(phonopy_errors) + "\n", encoding="utf-8")
+        print(f"Phonopy q-point report saved to: {report}")
 
     if error_dict_fleur:
         print_report_fleur(error_dict_fleur)
@@ -706,7 +782,7 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
     Parameters:
     - output_dir: Directory to save CSV and reports. Defaults to /tmp/.
     - calculation_type: Filter by calculation type: "all", "optimise", "scf", "properties".
-    - engine_type: Filter by engine: None (all), "crystal", or "fleur".
+    - engine_type: Filter by engine: None (all), "crystal", "fleur", or "abacus".
     - from_date: Only include calculations modified on or after this date (YYYY-MM-DD).
     - strict_filter: When True (default), drop rows with exit_status != 0 or no
       chemical_formula from the CSV only (JSON keeps everything).
@@ -737,6 +813,14 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
         summary_store = [
             s for s in summary_store
             if s.get("calc_date") and datetime.strptime(s["calc_date"], "%Y-%m-%d %H:%M:%S") >= cutoff
+        ]
+        # Phonopy frequencies live in their own table; keep only the entries of
+        # the rows that survived the date filter
+        phonopy_paths = {s["output_path"] for s in summary_store if s.get("source") == "phonopy"}
+        uuids = {s.get("uuid") for s in summary_store if s.get("uuid")}
+        phonon_store = [
+            d for d in phonon_store
+            if d.get("output_path") in phonopy_paths or (d.get("uuid") and d["uuid"] in uuids)
         ]
 
     save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter)
