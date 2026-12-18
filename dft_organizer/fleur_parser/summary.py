@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from io import BytesIO
 import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -180,18 +181,51 @@ def _round_summary(results: dict) -> dict:
     the energy and Fermi level unrounded for the machine report and the
     forces at their printed precision."""
     rounded = round_floats(results, 2)
-    for key in ("scf_residual", "total_energy", "fermi_energy", "final_forces", "cell", "positions"):
+    for key in ("scf_min_distance", "scf_residual", "total_energy", "fermi_energy", "final_forces", "cell", "positions"):
         if results.get(key) is not None:
             rounded[key] = results[key]
     return rounded
+
+
+def _summary_xml(filename: Path) -> bytes | None:
+    """Validate large XML streams and retain the first and last two SCF steps.
+
+    Both masci-tools and ASE otherwise build full trees for all iterations
+    several times. The report reads the final step and its explicit counters.
+    On a broken or unfamiliar document use the original recovery path.
+    """
+    from lxml import etree
+
+    try:
+        if filename.stat().st_size < 2_000_000:
+            return None
+        stream = etree.iterparse(str(filename), events=("end",), tag="iteration",
+                                 resolve_entities=False, no_network=True)
+        trimmed = False
+        for _, step in stream:
+            parent = step.getparent()
+            if parent is None or parent.tag != "scfLoop":
+                return None
+            previous = step.getprevious()
+            older = previous.getprevious() if previous is not None else None
+            if (older is not None and older.tag == "iteration"
+                    and older.getprevious() is not None and older.getprevious().tag == "iteration"):
+                parent.remove(older)
+                trimmed = True
+        if trimmed and stream.root.tag == "fleurOutput":
+            return etree.tostring(stream.root, encoding="UTF-8", xml_declaration=True)
+    except (OSError, etree.XMLSyntaxError):
+        pass
+    return None
 
 
 def parse_fleur_out_xml(filename: Path) -> dict:
     """
     Parse FLEUR out.xml file using masci_tools and return results dictionary
     """
+    xml = _summary_xml(filename)
     try:
-        parsed_data = outxml_parser(filename)
+        parsed_data = outxml_parser(BytesIO(xml) if xml else filename)
     except Exception as e:
         results = {"duration": float("nan"), 
                 "bandgap": float("nan"),                 
@@ -250,7 +284,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     results["scf_iterations_last"] = run_steps
     denconv = parsed_data.get("density_convergence")
     if denconv is None:
-        denconv = _last_density_distance(filename)
+        denconv = _last_density_distance(BytesIO(xml) if xml else filename)
     try:
         results["scf_residual"] = float(denconv) if denconv is not None else None
     except (TypeError, ValueError):
@@ -259,6 +293,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     # it is available; without a threshold (minDistance=0 or no inp.xml) the
     # SCF convergence stays undetermined
     min_distance = _inp_min_distance(filename)
+    results["scf_min_distance"] = min_distance
     if (results["scf_residual"] is None or not math.isfinite(results["scf_residual"])
             or results["scf_residual"] < 0 or not min_distance
             or not math.isfinite(min_distance) or min_distance <= 0):
@@ -284,7 +319,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
             pass
     # File-derived status: the XML completeness, the neighboring out.error
     # and the presence of the final energy decide between 0, 1 and unknown
-    complete = _out_xml_complete(filename)
+    complete = True if xml else _out_xml_complete(filename)
     terminal_kind, terminal_marker = _out_error_terminal_state(filename)
     finished = _completion_marker(filename) or terminal_kind == "success"
     results["program_finished"] = complete is True and terminal_kind != "fatal" and finished
@@ -323,7 +358,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     try:
         # ase-fleur applies the embedded relaxation displacements via
         # masci-tools. Without them the reader can return the input geometry.
-        ase_obj = read(filename, format="fleur-outxml", index=-1)
+        ase_obj = read(BytesIO(xml) if xml else filename, format="fleur-outxml", index=-1)
         if results["exit_status"] == 0 and results["fleur_modes"].get("relax"):
             results["ion_converged"] = _relaxation_done(filename.parent)
             if results["ion_converged"]:
@@ -341,7 +376,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
                     except Exception as exc:
                         # Keep the XML summary even if the optional XSF is corrupt.
                         results["structure_error"] = f"{final.name}: {exc}"
-                elif ET.parse(filename).find(".//relaxation/displacements/displace") is not None:
+                elif ET.parse(BytesIO(xml) if xml else filename).find(".//relaxation/displacements/displace") is not None:
                     relaxed = ase_obj
                 if relaxed is not None:
                     ase_obj = relaxed

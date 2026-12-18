@@ -94,11 +94,87 @@ def test_invalid_pair_does_not_produce_modes(tmp_path, error):
     assert not details
 
 
-def test_placeholder_elements_are_marked_as_inferred():
-    from dft_organizer.phonopy_files import _formula
+def test_placeholder_species_require_a_matching_structure():
+    from ase import Atoms
+    from phonopy.structure.atoms import PhonopyAtoms
+    from dft_organizer.phonopy_files import _identity
 
-    assert _formula(["H", "He"], [69.723, 74.9216]) == ("GaAs", "inferred_from_masses")
-    assert _formula(["H", "He"], [1.008, 4.0026])[1] == "symbols"
+    unit = PhonopyAtoms(
+        symbols=["H", "He"],
+        masses=[69.723, 74.9216],
+        cell=np.eye(3) * 5,
+        scaled_positions=[[0, 0, 0], [0.25, 0.25, 0.25]],
+    )
+    with pytest.raises(ValueError, match="Placeholder"):
+        _identity(unit, unit, [])
+    atoms = Atoms("GaAs", cell=unit.cell, positions=unit.positions, pbc=True)
+    atoms.positions[0, 0] += 0.01
+    assert _identity(unit, unit, [("fleur", atoms[::-1], "inp.xml")]) == (
+        "GaAs",
+        "matched_dft_structure",
+        "fleur",
+    )
+    atoms.positions[1, 0] += 0.1
+    with pytest.raises(ValueError, match="Placeholder"):
+        _identity(unit, unit, [("fleur", atoms, "inp.xml")])
+
+
+def test_combined_file_scan_keeps_original_symmetry_and_single_uuid(tmp_path):
+    root = tmp_path / "dft"
+    root.mkdir()
+    folder = tmp_path / "other" / "aa" / "bb" / "cccc-1111-2222-3333-444444444444"
+    folder.parent.mkdir(parents=True)
+    path = make_pair(folder)
+    y = path.with_name("phonopy.yaml")
+    data = yaml.safe_load(y.read_text())
+    # Small relaxation noise in TaP breaks the screw symmetry at 1e-5 Å.
+    sites = [
+        [0.5, 0.5, 0.99975162],
+        [0.5, 0, 0.24974863],
+        [0, 0, 0.49975064],
+        [0, 0.5, 0.74975364],
+        [0, 0, 0.91624433],
+        [0, 0.5, 0.16624300],
+        [0.5, 0.5, 0.41625341],
+        [0.5, 0, 0.66625474],
+    ]
+    data["unit_cell"] = {
+        "lattice": np.diag([3.32668, 3.32668, 11.52649]).tolist(),
+        "points": [
+            dict(
+                symbol="Ta" if i < 4 else "P",
+                mass=180.948 if i < 4 else 30.974,
+                coordinates=xyz,
+            )
+            for i, xyz in enumerate(sites)
+        ],
+    }
+    data["supercell_matrix"] = np.eye(3, dtype=int).tolist()
+    with h5py.File(path, "w") as h:
+        h["force_constants"] = np.einsum("ij,kl->ijkl", np.eye(8), np.eye(3))
+    data["space_group"] = {"number": 25}
+    y.write_text(yaml.safe_dump(data))
+    out = tmp_path / "reports"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "--path",
+            str(root),
+            "--combined",
+            "--no-aiida",
+            "--phonon-path",
+            str(tmp_path / "other"),
+            "--output-dir",
+            str(out),
+        ],
+    )
+    assert result.exit_code == 0, result.exception
+    with next(out.glob("summary_*.csv")).open() as stream:
+        (row,) = csv.DictReader(stream)
+    assert row["space_group"] == "109"
+    assert row["pearson"] == "tI8"
+    assert row["yaml_space_group"] == "25"
+    assert row["match_uuid"] == "aabbcccc-1111-2222-3333-444444444444"
 
 
 def test_file_thermodynamics_matches_custom_integration():

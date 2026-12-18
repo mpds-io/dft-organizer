@@ -123,7 +123,20 @@ When a directory contains both `phonopy.yaml` and `force_constants.hdf5`, the sh
 
 The summary includes the 8×8×8 mesh statistics, up to 12 optical Γ frequencies in cm⁻¹, zero-point energy and thermodynamic properties at 300 K. The frequency CSV contains one row per irreducible q-point and branch in THz. As in the custom WorkChain integration, irreducible points have equal weight and imaginary frequencies enter the thermal calculation by magnitude. Inspect `n_imaginary` (below −1.67 cm⁻¹) before interpreting thermal results. No non-analytical correction is applied. The reader keeps the original fractional coordinates to preserve the indexing of the stored force constants.
 
-The timestamp is the HDF5 modification time. A UUID reconstructed from the directory path identifies the Phonopy job. The file pair alone cannot establish the DFT engine or optimization history, so `provenance_status` stays `unverified` and engine-specific scans omit these rows. When sequential placeholder elements conflict with all site masses, `formula_source=inferred_from_masses` flags a tentative formula based on unique mass matches. Check these assignments against the original structure.
+The timestamp is the HDF5 modification time. The directory UUID identifies the Phonopy job. For placeholder symbols such as H and He in GaAs, the reader requires a matching FLEUR input or ABACUS structure in the scan. It compares supercell vectors and periodic sites, allowing one displaced atom up to 0.05 Å. Masses serve as a consistency check. If the formula is ambiguous or missing, the JSON records an error. A unique match gives `formula_source=matched_dft_structure`. Engine filters require an identified engine. Geometry alone cannot verify the optimization history, so `provenance_status` remains `unverified`.
+
+#### Combined reports
+
+Run either command to produce a summary containing electronic calculations, optimizations and phonons. Install the optional parsers for the engines in your archive, including `.[abacus,phonopy]` for the file example.
+
+```bash
+dft-report --combined --aiida --from-date 2026-12-01 --to-date 2026-12-18 --skip-errors --output-dir ./db
+dft-report --combined --no-aiida --path /data/aiida --phonon-path /root/aiida_run --from-date 2026-12-01 --to-date 2026-12-18 --skip-errors --allow-zero-min-distance --output-dir ./files
+```
+
+Both dates are inclusive. File scans use modification time, while AiiDA uses creation time. Omit `--phonon-path` when all files share a root. The database command also supports `dft-report-aiida --combined`. It enriches the WorkChain row and removes its linked Phonopy child from the summary. Compare the two sources by `match_uuid` when UUIDs are available. Both readers calculate phonon symmetry with spglib at 0.001 Å tolerance and preserve the original group separately when available.
+
+With `--skip-errors`, the file option `--allow-zero-min-distance` includes completed FLEUR runs with a zero threshold, usable energy and duration, and unknown status. The CSV leaves `scf_converged` and `exit_status` blank. Explicit failures remain excluded. `--require-scf-convergence` still requires positive evidence of convergence.
 
 #### How q-points are linked to an optimization
 

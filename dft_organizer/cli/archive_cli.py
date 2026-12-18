@@ -28,9 +28,10 @@ def cli():
     default=False,
     help="Skip entries with errors in the report",
 )
-def archive(path, report, aiida, skip_errors):
+@click.option("--allow-zero-min-distance", is_flag=True)
+def archive(path, report, aiida, skip_errors, allow_zero_min_distance):
     """Archive directory, create report"""
-    archive_and_save(Path(path), make_report=report, aiida=aiida, skip_errors=skip_errors)
+    archive_and_save(Path(path), make_report=report, aiida=aiida, skip_errors=skip_errors, allow_zero_min_distance=allow_zero_min_distance)
 
 
 @cli.command()

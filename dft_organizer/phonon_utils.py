@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+PHONON_SYMPREC = 1e-3  # Angstrom, for reporting only.
 DEFAULT_MESH = [8, 8, 8]
 DEFAULT_THRESHOLD_CM1 = -1.67
 VaspToCm = 521.4708336735473
@@ -75,7 +76,7 @@ def _crystal_letter(spg: int) -> str:
 def compute_pearson_symbol(cell, positions, numbers) -> str | None:
     import spglib
 
-    dataset = spglib.get_symmetry_dataset((cell, positions, numbers))
+    dataset = spglib.get_symmetry_dataset((cell, positions, numbers), symprec=PHONON_SYMPREC)
     if dataset is None:
         return None
     spg = dataset.number
@@ -130,7 +131,8 @@ def extract_frequencies_from_workchain(
     unitcell = PhonopyAtoms(
         symbols=ase_atoms.get_chemical_symbols(),
         cell=ase_atoms.get_cell(),
-        scaled_positions=ase_atoms.get_scaled_positions(),
+        # Keep the site representatives used to index the force constants.
+        scaled_positions=ase_atoms.get_scaled_positions(wrap=False),
     )
 
     ph = Phonopy(unitcell, supercell_matrix=supercell_matrix, factor=VaspToCm)
@@ -763,14 +765,14 @@ def get_phonon_workchain_summary(
     import spglib as _spglib
 
     cell = np.array(ase_atoms.get_cell())
-    positions = np.array(ase_atoms.get_positions())
+    positions = ase_atoms.get_scaled_positions(wrap=False)
     numbers = np.array(ase_atoms.get_atomic_numbers())
     symbols = ase_atoms.get_chemical_symbols()
 
-    dataset = _spglib.get_symmetry_dataset((cell, positions, numbers))
+    dataset = _spglib.get_symmetry_dataset((cell, positions, numbers), symprec=PHONON_SYMPREC)
     sg_spglib = dataset.number if dataset is not None else None
     sg_label = _sgs_from_label(wc.label)
-    space_group = sg_label if sg_label is not None else sg_spglib
+    space_group = sg_spglib if sg_spglib is not None else sg_label
     pearson = compute_pearson_symbol(cell, positions, numbers) if dataset else None
 
     from ase.geometry import cell_to_cellpar as _cellpar
@@ -813,6 +815,8 @@ def get_phonon_workchain_summary(
         "currency": currency,
         "chemical_formula": _get_reduced_formula(symbols, label=wc.label),
         "space_group": space_group,
+        "label_space_group": sg_label,
+        "space_group_symprec": PHONON_SYMPREC if sg_spglib else None,
         "pearson": pearson,
         "a": round(cellpar[0], 6),
         "b": round(cellpar[1], 6),
@@ -822,6 +826,10 @@ def get_phonon_workchain_summary(
         "gamma": round(cellpar[5], 6),
     }
 
+    outputs = getattr(wc.outputs, "output_phonopy", None)
+    creator = getattr(getattr(outputs, "output_force_constants", None), "creator", None)
+    if creator is not None:
+        summary["phonopy_uuid"] = str(creator.uuid)
     summary.update(classify_geometry_provenance(pk, node=wc))
 
     freq_data = extract_frequencies_from_workchain(
@@ -957,16 +965,15 @@ def get_crystal_phonon_summary(
     import spglib as _spglib
 
     cell = np.array(ase_atoms.get_cell())
-    positions = np.array(ase_atoms.get_positions())
+    positions = ase_atoms.get_scaled_positions(wrap=False)
     numbers = np.array(ase_atoms.get_atomic_numbers())
     symbols = ase_atoms.get_chemical_symbols()
 
-    dataset = _spglib.get_symmetry_dataset((cell, positions, numbers))
+    dataset = _spglib.get_symmetry_dataset((cell, positions, numbers), symprec=PHONON_SYMPREC)
     sg_spglib = dataset.number if dataset is not None else None
 
-    # SG from label takes priority (conventional setting), spglib as fallback
     sg_label = _sgs_from_label(calc.label)
-    space_group = sg_label if sg_label is not None else sg_spglib
+    space_group = sg_spglib if sg_spglib is not None else sg_label
     pearson = compute_pearson_symbol(cell, positions, numbers) if dataset else None
 
     from ase.geometry import cell_to_cellpar as _cellpar
@@ -1014,6 +1021,8 @@ def get_crystal_phonon_summary(
         "currency": currency,
         "chemical_formula": _get_reduced_formula(symbols, label=calc.label),
         "space_group": space_group,
+        "label_space_group": sg_label,
+        "space_group_symprec": PHONON_SYMPREC if sg_spglib else None,
         "pearson": pearson,
         "a": round(cellpar[0], 6),
         "b": round(cellpar[1], 6),
@@ -1157,7 +1166,7 @@ def scan_phonon_workchains(
     machine_type: str | None = None,
 ) -> list[dict[str, Any]]:
     """Scan AiiDA for phonon calculations (FLEUR WorkChains + CRYSTAL CalcJobs)."""
-    from datetime import datetime
+    from datetime import datetime, timedelta
 
     from aiida.orm import QueryBuilder, WorkChainNode, CalcJobNode
 
@@ -1165,7 +1174,7 @@ def scan_phonon_workchains(
     if from_date:
         date_filter[">="] = datetime.strptime(from_date, "%Y-%m-%d")
     if to_date:
-        date_filter["<="] = datetime.strptime(to_date, "%Y-%m-%d")
+        date_filter["<"] = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
 
     # --- FLEUR: PhonopyFleurWorkChain ---
     fleur_filters: dict[str, Any] = {"process_type": {"like": "%phonopy.fleur%"}}

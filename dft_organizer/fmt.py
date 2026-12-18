@@ -17,6 +17,8 @@ def detect_calculation_code(filepath: Union[str, Path]) -> tuple[str, str]:
 
     # xml fleur
     if header.startswith(b"<?xml"):
+        if Path(filepath).name == "out.xml" and b"<fleurOutput " in header:
+            return "fleur", "FLEUR XML file"
         try:
             tree = ET.parse(filepath)
             root = tree.getroot()

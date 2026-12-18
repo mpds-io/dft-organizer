@@ -13,34 +13,89 @@ from ase.data import atomic_masses, atomic_numbers, chemical_symbols
 from .ase_utils import get_formula
 from .phonon_utils import (
     DEFAULT_MESH,
+    PHONON_SYMPREC,
+    compute_pearson_symbol,
     DEFAULT_THRESHOLD_CM1,
     VaspToCm,
     extract_gamma_freqs,
 )
 
 
-def _formula(symbols, masses):
-    # Some exported cells have sequential placeholder symbols (H, He, ...)
-    # and physical masses. Only infer labels for an unambiguous mass match.
-    labels = list(symbols)
-    source = "symbols"
-    unique = list(dict.fromkeys(labels))
-    if (
-        len(unique) > 1
-        and unique == chemical_symbols[1 : len(unique) + 1]
-        and all(
-            abs(atomic_masses[atomic_numbers[s]] - m) > 2
-            for s, m in zip(labels, masses)
+def structure_candidates(rows):
+    """Use actual input species, not the anonymized Phonopy labels."""
+    from ase.io import read
+
+    candidates = []
+    for row in rows:
+        try:
+            if row["engine"] == "fleur":
+                path = Path(row["output_path"]).with_name("inp.xml")
+                if not path.is_file():
+                    continue
+                atoms = read(path, format="fleur-xml")
+            elif row["engine"] == "abacus" and row.get("numbers"):
+                path = Path(row["output_path"])
+                atoms = Atoms(
+                    numbers=row["numbers"],
+                    cell=row["cell"],
+                    positions=row["positions"],
+                    pbc=True,
+                )
+            else:
+                continue
+        except Exception:
+            # An unreadable input cannot substantiate the species assignment.
+            continue
+        candidates.append((row["engine"], atoms, str(path)))
+    return candidates
+
+
+def _match_structure(supercell, candidates):
+    """Allow a single finite displacement, requiring a unique site mapping."""
+    from ase.geometry import get_distances
+
+    matches = set()
+    for engine, atoms, path in candidates:
+        if len(atoms) != len(supercell) or not np.allclose(
+            atoms.cell.array, supercell.cell, rtol=1e-5, atol=1e-5
+        ):
+            continue
+        _, distances = get_distances(
+            supercell.positions, atoms.positions, cell=supercell.cell, pbc=True
         )
-    ):
-        labels = []
-        for mass in masses:
-            hits = np.flatnonzero(np.abs(atomic_masses[1:] - mass) < 0.002)
-            if len(hits) != 1:
-                return None, "ambiguous_placeholder_masses"
-            labels.append(chemical_symbols[hits[0] + 1])
-        source = "inferred_from_masses"
-    return get_formula(Atoms(labels)), source
+        near = distances <= 0.05
+        if not (np.all(near.sum(axis=0) == 1) and np.all(near.sum(axis=1) == 1)):
+            continue
+        if np.count_nonzero(distances.min(axis=1) > 0.002) > 1:
+            continue
+        ordered = atoms[near.argmax(axis=1)]
+        if not np.allclose(ordered.get_masses(), supercell.masses, atol=0.02, rtol=0):
+            continue
+        matches.add((engine, get_formula(ordered)))
+    return matches
+
+
+def _identity(unit, supercell, candidates):
+    symbols = unit.symbols
+    unique = list(dict.fromkeys(symbols))
+    placeholder = unique == chemical_symbols[1 : len(unique) + 1] and all(
+        abs(atomic_masses[atomic_numbers[s]] - m) > 2
+        for s, m in zip(symbols, unit.masses)
+    )
+    matches = _match_structure(supercell, candidates)
+    formulas = {formula for _, formula in matches}
+    if placeholder:
+        if len(formulas) != 1:
+            raise ValueError(
+                "Placeholder species require a matching DFT input structure"
+            )
+        formula = formulas.pop()
+        source = "matched_dft_structure"
+    else:
+        formula = get_formula(Atoms(symbols))
+        source = "symbols"
+    engines = {engine for engine, candidate in matches if candidate == formula}
+    return formula, source, next(iter(engines)) if len(engines) == 1 else None
 
 
 def _thermal_properties(freqs, temperature=300):
@@ -73,7 +128,8 @@ def _thermal_properties(freqs, temperature=300):
     }
 
 
-def _mesh(path):
+def _mesh(path, candidates=()):
+    import spglib
     import h5py
     from phonopy import Phonopy
     from phonopy.harmonic.force_constants import compact_fc_to_full_fc
@@ -155,9 +211,18 @@ def _mesh(path):
         or not np.isfinite(points).all()
     ):
         raise ValueError("Invalid Phonopy frequencies")
-    formula, source = _formula(unit.symbols, unit.masses)
-    if not formula:
-        raise ValueError("Cannot identify the exported placeholder species")
+    formula, source, engine = _identity(unit, ph.supercell, candidates)
+    symmetry = spglib.get_symmetry_dataset(
+        (unit.cell, unit.scaled_positions, unit.numbers), symprec=PHONON_SYMPREC
+    )
+    from ase.geometry import cell_to_cellpar
+
+    cell_fields = dict(
+        zip(
+            ("a", "b", "c", "alpha", "beta", "gamma"),
+            cell_to_cellpar(unit.cell).round(6).tolist(),
+        )
+    )
     optical = extract_gamma_freqs(freqs, gamma_freqs_cm1=gamma)
     thz = freqs / 33.3564
     imaginary = freqs < DEFAULT_THRESHOLD_CM1
@@ -174,7 +239,17 @@ def _mesh(path):
     return {
         "chemical_formula": formula,
         "formula_source": source,
-        "space_group": data.get("space_group", {}).get("number"),
+        "engine": engine,
+        "engine_source": "matched_dft_structure" if engine else None,
+        "space_group": symmetry.number
+        if symmetry
+        else data.get("space_group", {}).get("number"),
+        "space_group_symprec": PHONON_SYMPREC if symmetry else None,
+        "yaml_space_group": data.get("space_group", {}).get("number"),
+        "pearson": compute_pearson_symbol(
+            unit.cell, unit.scaled_positions, unit.numbers
+        ),
+        **cell_fields,
         "n_qpoints": len(points),
         "n_bands": len(gamma),
         "n_imaginary": int(imaginary.sum()),
@@ -191,7 +266,7 @@ def _mesh(path):
     }
 
 
-def force_constants_summary(path: Path) -> dict:
+def force_constants_summary(path: Path, candidates=()) -> dict:
     row = {
         "engine": None,
         "source": "phonopy",
@@ -210,7 +285,7 @@ def force_constants_summary(path: Path) -> dict:
     except ValueError:
         pass
     try:
-        row.update(_mesh(path))
+        row.update(_mesh(path, candidates))
     except ImportError as exc:
         row["exit_message"] = (
             f"Install the phonopy extra with pip install '.[phonopy]' ({exc})"

@@ -322,6 +322,9 @@ def scan_calculations(
     skip_errors: bool = False,
     calculation_type: str = "all",
     engine_type: str | None = None,
+    phonon_path: Path | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict, dict, list[dict[str, Any]]]:
     """
     Go through directory tree, parse outputs and generate error reports.
@@ -352,7 +355,12 @@ def scan_calculations(
     error_dict_fleur: dict = {}
     phonon_store: list[dict[str, Any]] = []
     phonopy_files: list[Path] = []
+    structure_rows = []
     calculations: dict[Path, list[dict]] = {}
+
+    def in_period(path):
+        day = datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()
+        return (not from_date or day >= from_date) and (not to_date or day <= to_date)
 
     for dirpath, dirnames, filenames in os.walk(root_path, topdown=False):
         current_dir = Path(dirpath)
@@ -360,6 +368,12 @@ def scan_calculations(
             phonopy_files.append(current_dir / "qpoints.yaml")
         elif "force_constants.hdf5" in filenames and "phonopy.yaml" in filenames:
             phonopy_files.append(current_dir / "force_constants.hdf5")
+        if not aiida and (from_date or to_date) and phonon_path is not None:
+            outputs = [current_dir / name for name in filenames
+                       if name in ("OUTPUT", "OUTPUT_prop", "out.xml", "out")
+                       or name.startswith("running_") and name.endswith(".log")]
+            if not any(f.is_file() and in_period(f) for f in outputs):
+                continue
         abacus_log = find_abacus_log(current_dir, filenames)
         if abacus_log:
             if current_dir.name.startswith("OUT.") and find_abacus_log(
@@ -386,6 +400,7 @@ def scan_calculations(
             except ValueError:
                 pass  # Plain file archives need not follow the AiiDA UUID layout.
             register_calculation(calculations, summary, calc_dir)
+            structure_rows.append(summary)
             if engine_type not in (None, "abacus"):
                 continue
             if calculation_type not in ("all", summary["calc_type"]):
@@ -476,6 +491,7 @@ def scan_calculations(
             uuid = extract_uuid_from_path(output_path, root_path)
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
+            structure_rows.append(summary)
             if engine_type and engine_type != "fleur":
                 continue
             if calculation_type != "all" and summary["calc_type"] != calculation_type:
@@ -496,11 +512,23 @@ def scan_calculations(
             )
 
     if calculation_type in ("all", "phonon"):
-        for path in phonopy_files:
+        if phonon_path is not None and phonon_path.resolve() != root_path.resolve():
+            for directory, _, names in os.walk(phonon_path):
+                if "qpoints.yaml" in names:
+                    phonopy_files.append(Path(directory) / "qpoints.yaml")
+                elif "force_constants.hdf5" in names and "phonopy.yaml" in names:
+                    phonopy_files.append(Path(directory) / "force_constants.hdf5")
+        from dft_organizer.phonopy_files import structure_candidates
+        structures = None
+        for path in sorted(set(phonopy_files)):
+            if not aiida and not in_period(path):
+                continue
             if path.name == "force_constants.hdf5":
-                if engine_type:
-                    continue  # These two files cannot identify the DFT engine.
-                row = force_constants_summary(path)
+                if structures is None:
+                    structures = structure_candidates(structure_rows)
+                row = force_constants_summary(path, structures)
+                if engine_type and row.get("engine") != engine_type:
+                    continue
             else:
                 row = qpoints_summary(path, calculations.get(path.parent.parent, []))
             # Keep unattributed rows for diagnostics. A matched result belongs
@@ -511,6 +539,9 @@ def scan_calculations(
                 append_details(row, phonon_store)
             summary_store.append(row)
 
+    if phonon_path is not None:
+        for row in summary_store:
+            row["match_uuid"] = row.get("uuid")
     if aiida and summary_store:
         aiida_rows = [row for row in summary_store if row.get("engine") != "abacus"]
         if aiida_rows:
@@ -571,11 +602,18 @@ def _passes_strict_filter(summary: dict) -> bool:
     return True
 
 
-def _skip_error_row(row: dict) -> bool:
+def _skip_error_row(row: dict, allow_zero_min_distance: bool = False) -> bool:
     """A row --skip-errors drops from the CSV table: a failed calculation or
     a CRYSTAL/FLEUR row without a usable duration. The row still reaches the
     JSON and the error reports, so the reason stays visible."""
     exit_status = row.get("exit_status")
+    if (allow_zero_min_distance and row.get("engine") == "fleur"
+            and exit_status is None and row.get("scf_min_distance") == 0
+            and row.get("program_finished") is True and row.get("scf_converged") is None
+            and row.get("total_energy") is not None and math.isfinite(row["total_energy"])
+            and row.get("duration") is not None and math.isfinite(row["duration"])):
+        # Only relax CSV inclusion. Unknown SCF is never evidence for a link.
+        return False
     if exit_status != 0:
         # None (unknown state) is not a confirmed success either
         return True
@@ -606,6 +644,7 @@ def save_reports(
     strict_filter: bool = True,
     skip_errors: bool = False,
     require_scf_conv: bool = False,
+    allow_zero_min_distance: bool = False,
 ) -> None:
     time_now = datetime.now().strftime("%Y_%m_%d_%H_%M_%S")
     save_dir = Path(output_dir) if output_dir else root_path.parent
@@ -633,7 +672,7 @@ def save_reports(
                 print(f"Strict filter: dropped {dropped} rows (no formula or exit_status != 0) from CSV")
         if skip_errors:
             before = len(csv_store)
-            csv_store = [s for s in csv_store if not _skip_error_row(s)]
+            csv_store = [s for s in csv_store if not _skip_error_row(s, allow_zero_min_distance)]
             dropped = before - len(csv_store)
             if dropped:
                 print(f"Skip errors: dropped {dropped} failed rows from the CSV (kept in JSON and error reports)")
@@ -678,7 +717,7 @@ def save_reports(
                 df = pl.DataFrame(flat_summary, infer_schema_length=None)
                 _drop_cols = {"positions", "cell", "numbers", "symbols", "mpds_id"}
                 df = df.drop(
-                    [col for col in df.columns if col in _drop_cols or df[col].null_count() == df.height]
+                    [col for col in df.columns if col in _drop_cols or (col not in {"exit_status", "scf_converged"} and df[col].null_count() == df.height)]
                 )
                 df.write_csv(save_dir / f"summary_{time_now}.csv")
                 print(f"Summary CSV saved to: {save_dir / f'summary_{time_now}.csv'}")
@@ -842,7 +881,9 @@ def generate_report_for_uuid(root_dir: Path, uuid: str) -> dict:
         return None
 
 
-def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool = False, calculation_type: str = "all", output_dir: Path | None = None, engine_type: str | None = None, from_date: str | None = None, strict_filter: bool = True, require_scf_conv: bool = False) -> None:
+def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool = False, calculation_type: str = "all", output_dir: Path | None = None, engine_type: str | None = None, from_date: str | None = None, strict_filter: bool = True, require_scf_conv: bool = False,
+                          allow_zero_min_distance: bool = False, phonon_path: Path | None = None,
+                          to_date: str | None = None) -> None:
     """
     Scan a calculation tree, print a short summary to stdout
     and save a summary CSV plus error reports.
@@ -875,15 +916,18 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
         skip_errors=skip_errors,
         calculation_type=calculation_type,
         engine_type=engine_type,
+        phonon_path=phonon_path,
+        from_date=from_date,
+        to_date=to_date,
     )
 
-    if from_date and summary_store:
+    if (from_date or to_date) and summary_store:
         from datetime import datetime
         summary_store_all = list(summary_store)
-        cutoff = datetime.strptime(from_date, "%Y-%m-%d")
         summary_store = [
             s for s in summary_store
-            if s.get("calc_date") and datetime.strptime(s["calc_date"], "%Y-%m-%d %H:%M:%S") >= cutoff
+            if s.get("calc_date") and (not from_date or s["calc_date"][:10] >= from_date)
+            and (not to_date or s["calc_date"][:10] <= to_date)
         ]
         # The engine error reports honor the same date filter
         kept_ids = {id(s) for s in summary_store}
@@ -900,7 +944,7 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
                 else:
                     error_dict.pop(message)
 
-    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter, skip_errors=skip_errors, require_scf_conv=require_scf_conv)
+    save_reports(root_path, summary_store, err_cr, err_fl, phonon_store=phonon_store, output_dir=save_dir, strict_filter=strict_filter, skip_errors=skip_errors, require_scf_conv=require_scf_conv, allow_zero_min_distance=allow_zero_min_distance)
 
     print("\n" + "=" * 60)
     print("REPORTS GENERATION COMPLETE")

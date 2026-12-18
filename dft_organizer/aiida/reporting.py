@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -122,7 +122,7 @@ def _build_date_filter(from_date: str | None, to_date: str | None) -> dict:
     if from_date:
         filt[">="] = datetime.strptime(from_date, "%Y-%m-%d")
     if to_date:
-        filt["<="] = datetime.strptime(to_date, "%Y-%m-%d")
+        filt["<"] = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
     return filt
 
 
@@ -1402,6 +1402,23 @@ def save_aiida_reports(
     print("=" * 60 + "\n")
 
 
+def merge_phonon_rows(rows, phonons):
+    """Enrich the exact WorkChain/CalcJob, avoiding a second row for its child."""
+    by_pk = {p["pk"]: p for p in phonons}
+    children = set()
+    for row in rows:
+        row["match_uuid"] = str(row["uuid"])
+        phonon = by_pk.get(row["pk"])
+        if phonon is None:
+            continue
+        row.update({key: value for key, value in phonon.items() if value is not None})
+        row["calc_type"] = "phonon"
+        if phonon.get("phonopy_uuid"):
+            row["match_uuid"] = phonon["phonopy_uuid"]
+            children.add(row["match_uuid"])
+    return [r for r in rows if str(r["uuid"]) not in children]
+
+
 def generate_aiida_reports(
     label: str | None = None,
     from_date: str | None = None,
@@ -1415,6 +1432,7 @@ def generate_aiida_reports(
     strict_filter: bool = True,
     provider: str | None = None,
     machine_type: str | None = None,
+    combined: bool = False,
 ) -> None:
     """
     Generate summary CSV, JSON, and error report from AiiDA database.
@@ -1443,6 +1461,15 @@ def generate_aiida_reports(
         provider=provider,
         machine_type=machine_type,
     )
+
+    if combined and summary_store and calc_type in (None, "phonon"):
+        from dft_organizer.phonon_utils import scan_phonon_workchains
+
+        phonons = scan_phonon_workchains(
+            from_date=from_date, to_date=to_date, skip_errors=skip_errors,
+            provider=provider, machine_type=machine_type,
+        )
+        summary_store = merge_phonon_rows(summary_store, phonons)
 
     if calc_type and calc_type != "transport" and summary_store:
         before = len(summary_store)

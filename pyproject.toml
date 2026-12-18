@@ -18,6 +18,7 @@ dependencies = [
     "numpy",
     "scipy",
     "ase",
+    "lxml",
     "spglib>=2.5",
     "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",

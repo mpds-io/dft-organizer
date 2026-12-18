@@ -11,7 +11,7 @@ from dft_organizer.reporting import generate_reports_only
 @click.command()
 @click.option(
     "--path",
-    required=True,
+    required=False,
     type=click.Path(exists=True, file_okay=False),
     help="Root directory containing DFT calculations",
 )
@@ -33,7 +33,7 @@ from dft_organizer.reporting import generate_reports_only
 )
 @click.option(
     "--from-date",
-    type=str,
+    type=click.DateTime(formats=["%Y-%m-%d"]),
     default=None,
     metavar="YYYY-MM-DD",
     help="Only include calculations modified on or after this date.",
@@ -57,11 +57,63 @@ from dft_organizer.reporting import generate_reports_only
     default=False,
     help="Keep only scf/optimise rows with confirmed electronic SCF convergence in the CSV; stages without their own SCF and the JSON are unaffected.",
 )
-
-def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_date: str | None, calc_type: str | None, no_strict_filter: bool, engine: str | None, require_scf_convergence: bool) -> None:
+@click.option(
+    "--combined", is_flag=True, help="Combine general and phonon results in one table."
+)
+@click.option(
+    "--phonon-path",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="Separate Phonopy tree to merge with the DFT calculation tree.",
+)
+@click.option(
+    "--to-date", type=click.DateTime(formats=["%Y-%m-%d"]), help="Inclusive last date."
+)
+@click.option(
+    "--allow-zero-min-distance",
+    is_flag=True,
+    help="Keep normally completed FLEUR runs with minDistance=0 under --skip-errors.",
+)
+def cli(
+    combined,
+    phonon_path,
+    to_date,
+    allow_zero_min_distance,
+    path: str,
+    aiida: bool,
+    skip_errors: bool,
+    output_dir: str | None,
+    from_date: str | None,
+    calc_type: str | None,
+    no_strict_filter: bool,
+    engine: str | None,
+    require_scf_convergence: bool,
+) -> None:
     """
     Generate summary CSV and error reports without archiving.
     """
+    if from_date and to_date and from_date > to_date:
+        raise click.UsageError("--from-date cannot be later than --to-date")
+    from_date = from_date.date().isoformat() if from_date else None
+    to_date = to_date.date().isoformat() if to_date else None
+    if combined and aiida:
+        if path or phonon_path or allow_zero_min_distance or require_scf_convergence:
+            raise click.UsageError(
+                "Combined AiiDA reports read the database. Omit file paths and file SCF filters."
+            )
+        from dft_organizer.aiida.reporting import generate_aiida_reports
+
+        return generate_aiida_reports(
+            combined=True,
+            from_date=from_date,
+            to_date=to_date,
+            skip_errors=skip_errors,
+            output_dir=output_dir or "/tmp",
+            engine=engine,
+            strict_filter=not no_strict_filter,
+            calc_type=None if calc_type == "all" else calc_type,
+        )
+    if not path:
+        raise click.UsageError("--path is required for file reports")
     if engine == "abacus":
         try:
             require_abacus()
@@ -73,6 +125,9 @@ def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_
         skip_errors=skip_errors,
         output_dir=Path(output_dir) if output_dir else None,
         from_date=from_date,
+        to_date=to_date,
+        phonon_path=phonon_path or (Path(path).resolve() if combined else None),
+        allow_zero_min_distance=allow_zero_min_distance,
         calculation_type=calc_type or "all",
         strict_filter=not no_strict_filter,
         engine_type=engine,

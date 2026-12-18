@@ -21,6 +21,7 @@ def archive_and_save(
     make_report: bool = True,
     aiida: bool = False,
     skip_errors: bool = False,
+    allow_zero_min_distance: bool = False,
 ) -> Optional[pl.DataFrame]:
     """
     Archive directory, create report
@@ -47,6 +48,7 @@ def archive_and_save(
             error_dict_crystal,
             error_dict_fleur,
             phonon_store=phonon_store,
+            allow_zero_min_distance=allow_zero_min_distance,
             skip_errors=skip_errors,
         )
 
