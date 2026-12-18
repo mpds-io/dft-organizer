@@ -53,6 +53,8 @@ def parse_qpoints(path: Path) -> dict | None:
             return None
         if not isinstance(natom, int) or isinstance(natom, bool) or natom <= 0:
             return None
+        if not isinstance(points, list):
+            return None
         if len(points) != nqpoint:
             raise IncompleteQpointsError(
                 f"the file declares {nqpoint} q-points but holds {len(points)}"
@@ -62,12 +64,14 @@ def parse_qpoints(path: Path) -> dict | None:
         frequencies = []
         for point in points:
             position = point["q-position"]
-            if len(position) != 3:
+            if not isinstance(position, list) or len(position) != 3:
                 return None
             q_point = [float(value) for value in position]
             if not all(map(math.isfinite, q_point)):
                 return None
             bands = point["band"]
+            if not isinstance(bands, list):
+                return None
             if len(bands) != expected_modes:
                 raise IncompleteQpointsError(
                     f"{natom} atoms require {expected_modes} modes per q-point "
@@ -165,6 +169,8 @@ def _candidate_pool(candidates: list[dict], primitive_volume: float | None):
     """
     if not primitive_volume or not math.isfinite(primitive_volume) or primitive_volume < 0:
         return [], "invalid_qpoints", "The primitive cell of qpoints.yaml could not be read"
+    if any(row.get("abacus_unavailable") for row in candidates):
+        return [], "abacus_unavailable", "Cannot rule out a matching ABACUS calculation without the parser"
     compatible = []
     for row in candidates:
         volume = cell_volume(row)
@@ -183,11 +189,11 @@ def _candidate_pool(candidates: list[dict], primitive_volume: float | None):
     failed_relaxations = [
         row
         for row in candidates
-        if row.get("calc_type") == "optimise" and row.get("exit_status") not in (None, 0)
+        if row.get("calc_type") == "optimise" and row.get("exit_status") != 0
     ]
     if failed_relaxations and not successful_relaxations:
         return [], "failed_optimization", "The relaxation with a matching cell did not finish successfully"
-    successful = [row for row in compatible if row.get("exit_status") in (None, 0)]
+    successful = [row for row in compatible if row.get("exit_status") == 0]
     if not successful:
         return [], "failed_calculation", "The calculations with a matching cell did not finish successfully"
     # A phonopy chain never mixes engines: when calculations of different
@@ -306,6 +312,9 @@ def _read_reference(path: Path, primitive_lattice: list):
         provenance = data.get("provenance", {})
         if not isinstance(provenance, dict):
             return None, "invalid_phonopy_yaml"
+        for field in ("optimization_uuid", "engine", "pseudo_set", "basis_set"):
+            if field in provenance and (not isinstance(provenance[field], str) or not provenance[field].strip()):
+                return None, "invalid_phonopy_yaml"
         if "optimization_uuid" in provenance:
             provenance["optimization_uuid"] = str(UUID(str(provenance["optimization_uuid"])))
         reduced = _primitive_structure(reference)
@@ -337,8 +346,6 @@ def _select_optimization(path: Path, pool: list[dict], lattice: list):
     fallback = pool[0]
     if fallback.get("calc_type") != "optimise":
         return fallback, "no_optimization"
-    if fallback.get("exit_status") != 0:
-        return fallback, "unknown_optimization_status"
     reference, reason = _read_reference(path, lattice)
     if reference is None:
         return fallback, reason
@@ -354,17 +361,22 @@ def _select_optimization(path: Path, pool: list[dict], lattice: list):
     }
     if matches and constraints:
         compatible = []
+        missing_metadata = False
         for candidate in matches:
             metadata = dict(candidate)
             if "uuid" in constraints:
                 try:
                     metadata["uuid"] = str(UUID(str(candidate.get("uuid"))))
                 except ValueError:
-                    continue
-            if all(metadata.get(k) == v for k, v in constraints.items()):
-                compatible.append(candidate)
+                    metadata["uuid"] = None
+            if any(metadata.get(k) is not None and metadata[k] != v for k, v in constraints.items()):
+                continue
+            if any(metadata.get(k) is None for k in constraints):
+                missing_metadata = True
+                continue
+            compatible.append(candidate)
         if not compatible:
-            return None, "unverified_provenance"
+            return None, "unverified_provenance" if missing_metadata else "provenance_mismatch"
         matches = compatible
     if len(matches) > 1:
         return None, "ambiguous_candidates"
@@ -384,6 +396,7 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
         "link_reason": "invalid_qpoints",
         "structure_matched": None,
         "provenance_confirmed": None,
+        "provenance_status": "unverified",
         "exit_status": 1,
     }
     try:
@@ -399,22 +412,27 @@ def qpoints_summary(path: Path, candidates: list[dict]) -> dict:
     if pool:
         calculation, reason = _select_optimization(path, pool, parsed["primitive_lattice"])
         if calculation is None:
-            message = (
-                "The archived optimization metadata could not be verified"
-                if reason == "unverified_provenance"
-                else "Multiple successful optimizations match the archived structure"
-            )
+            message = {
+                "unverified_provenance": "Missing metadata for the archived optimization",
+                "provenance_mismatch": "Archived metadata conflicts with the matching optimizations",
+                "ambiguous_candidates": "Multiple successful optimizations match the archived structure",
+            }[reason]
     else:
         calculation = None
     row["link_reason"] = reason
     matched = reason in ("matched", "matched_provenance")
-    if matched or reason == "unverified_provenance":
+    if matched or reason in ("unverified_provenance", "provenance_mismatch"):
         row["structure_matched"] = True
     elif reason in ("positions_mismatch", "lattice_mismatch", "species_mismatch"):
         row["structure_matched"] = False
+    # Even a UUID match cannot establish the settings of every force run.
+    if matched:
+        row["provenance_status"] = "partial"
+    elif row["structure_matched"] is False or reason == "provenance_mismatch":
+        row["provenance_status"] = "mismatch"
     if reason == "matched_provenance":
         row["provenance_confirmed"] = True
-    elif reason == "unverified_provenance":
+    elif reason in ("unverified_provenance", "provenance_mismatch"):
         row["provenance_confirmed"] = False
     if calculation is None:
         row["exit_message"] = message

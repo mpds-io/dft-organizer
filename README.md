@@ -12,27 +12,27 @@ It also supports unpacking 7z archives and restoring archived calculation direct
 
 ## Installation
 
-Requires Python ≥ 3.9 and `7z` command-line tool.
+Requires Python ≥ 3.10 and `7z` command-line tool.
 
 Install via pip: `pip install .`
 
 AiiDA is an optional dependency: reports read from files work without it. Install the extra `aiida` (`pip install .[aiida]`) for the commands that read the AiiDA database (`dft-export-aiida`, `dft-report-aiida`, `dft-report-phonons`).
 
-Note: the ABACUS file parsers come from the private `aiida-abacus` Bitbucket repository, pinned at 0.3.3. Installing dft-organizer therefore needs an SSH key for Bitbucket even when only CRYSTAL and FLEUR reports are planned. Use exactly that version: with aiida-abacus 0.3.1 four test modules fail on import. Splitting the ABACUS parsers into an optional extra of their own is tracked separately.
+For ABACUS file reports, install `pip install '.[abacus]'`. Only this extra needs SSH access to the private Bitbucket repository for `aiida-abacus` 0.3.3. Without a compatible parser, explicitly requesting `--engine abacus` fails with installation instructions. Other scans warn once, skip ABACUS logs and leave q-points in affected groups unattributed to avoid assigning them to the wrong engine.
 
 
 ## Command-line Interface
 
 ### Archive a directory and generate a report
 
-dft-pack --path <directory_path> [--report|--no-report] [--aiida|--no-aiida] [--skip-errors|--no-skip-errors]
+dft-pack archive --path <directory_path> [--report|--no-report] [--aiida|--no-aiida] [--skip-errors|--no-skip-errors]
 
 - `--path`         Path to the calculation directory
 - `--report`       Generate error report and summary (default)
 - `--no-report`    Skip report generation
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
+- `--skip-errors`  Exclude failed or unknown statuses from CSV and retain diagnostics in JSON
 
 Creates:
 
@@ -50,7 +50,7 @@ dft-unpack --path <archive_or_directory_path> [--report|--no-report] [--aiida|--
 - `--no-report`    Skip report generation
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
+- `--skip-errors`  Exclude failed or unknown statuses from CSV and retain diagnostics in JSON
 
 Creates under parent directory:
 - `summary_<timestamp>.csv`
@@ -69,7 +69,7 @@ dft-report --path <directory_path> [--aiida|--no-aiida] [--skip-errors|--no-skip
 - `--path`         Root directory containing calculations
 - `--aiida`        Extract UUID from AiiDA directory structure
 - `--no-aiida`     Do not extract UUID
-- `--skip-errors`  Skip calculations with parsing errors or a non-zero exit status
+- `--skip-errors`  Exclude failed or unknown statuses from CSV and retain diagnostics in JSON
 - `--calc-type`    Filter by calculation type: `scf`, `optimise`, `phonon`, `transport`, `elastic`, `electron`, `properties`, or `all` (default). For CRYSTAL, `phonon`/`transport`/`elastic`/`electron` are detected from sibling files (`SEEBECK.DAT`, `PHONON.DAT`/`FREQ.DAT`, `ELASTIC.DAT`, `BAND.DAT`/`DOSS.DAT`) or keywords in the OUTPUT file.
 - `--no-strict-filter`  Disable the strict CSV filter (by default, rows with `exit_status != 0` or no `chemical_formula` are dropped from the CSV; the JSON keeps everything).
 - `--engine`            Only include calculations of this engine: `crystal`, `fleur` or `abacus`. All engines are read by default.
@@ -102,11 +102,13 @@ CRYSTAL and FLEUR calculations are read from their `OUTPUT` / `out.xml` files, s
 - `total_energy` (eV). CRYSTAL: pycrystal, which converts the Hartree `TOTAL ENERGY(DFT)(AU)` of the last SCF cycle. FLEUR: `energy` of `out.xml`, converted from `energy_hartree` when absent.
 - `fermi_energy` (eV). CRYSTAL: the last `FERMI ENERGY: ... Ha` line of the OUTPUT (printed by the band analysis of conductors; empty otherwise). FLEUR: `fermi_energy` of `out.xml` (Hartree, converted).
 - `scf_converged`, `scf_residual`, `scf_iterations_total`, `scf_iterations_last`, `ionic_steps`. CRYSTAL: the LAST `SCF ENDED` block of the OUTPUT (an early converged step cannot mask a later failure), the per-step SCF cycle counts of `ncycles`; `ionic_steps` is filled for geometry optimizations only. FLEUR: `scf_residual` holds the actual density residual of the last iteration, compared with the `minDistance` threshold of the run - read from the neighboring `inp.xml` or, when the archive has none, from the input embedded in the `<scfLoop>` header of `out.xml`. With `minDistance=0` or no threshold at all the convergence stays undetermined. `scf_iterations_last` is `numberForCurrentRun` of the last full iteration (steps of the current run), `scf_iterations_total` is its `overallNumber` (cumulative - it may include the previous runs of a restart chain); the database report fills the same fields and keeps `n_iterations` as a transition alias.
-- `exit_status` / `exit_message`: `0` when the SCF ended with convergence and the requested result is present — geometry convergence for optimizations, real frequency data for FREQCALC (an empty `PHONON.DAT`/`FREQ.DAT` does not count), transport/band/elastic data for properties runs; otherwise `1` with a message (the ABACUS semantics). A normally finished run whose convergence markers could not be read still counts as `0` with `scf_converged` left empty - use `--require-scf-convergence` when the electronic convergence itself must be confirmed.
+- `exit_status` / `exit_message`: `0` when the SCF ended with convergence and the requested result is present — geometry convergence for optimizations, real frequency data for FREQCALC (an empty `PHONON.DAT`/`FREQ.DAT` does not count), transport/band/elastic data for properties runs; otherwise `1` with a message (the ABACUS semantics). FLEUR reports use `exit_status=null` when the program finished but the SCF residual or a positive threshold is unavailable. This includes text-only output. Such rows remain in the audit JSON, cannot identify Phonopy results and are excluded from CSV by `--skip-errors`. Non-finite numeric values are written as JSON `null`.
 
 A damaged `OUTPUT` or `out.xml` no longer fails the whole report: a truncated `out.xml` is still recognized as FLEUR, and the row becomes a placeholder with the parse error in `exit_message`. FLEUR rows also consult the neighboring `out.error`: the LAST terminal message decides, so a fatal marker (`MPI_ABORT`, `juDFT`) after a success marker still confirms an interruption, and a negative walltime is treated as unusable. The same check applies to the text `out` fallback. A syntactically complete `out.xml` still counts as unfinished when it lacks the `endDateAndTime` completion marker (and `out.error` does not report a successful run). A text-only FLEUR run (`out` instead of `out.xml`) is reported from the `total energy=` and `Total execution time` lines it prints.
 
 #### How q-points are linked to an optimization
+
+The reader requires positive integer `nqpoint` and `natom`, exactly `nqpoint` entries and exactly `3 × natom` finite frequencies at each q-point. Invalid files produce a diagnostic and no frequency rows. Both `dft-pack archive` and `dft-report` apply the same summary and frequency CSV filters.
 
 The reader groups neighboring calculations before applying the engine filter. It checks for whole multiples of the primitive volume (1% relative tolerance), rejects competing engines and compares every successful optimization in the compatible group against the archived `phonopy.yaml`. A unique matching structure takes precedence over the calculation date. Multiple matching optimizations without identifying metadata leave the row unattributed. When no structure matches, a tentative candidate may still be listed by status, date and path.
 
@@ -115,11 +117,14 @@ The reader groups neighboring calculations before applying the engine filter. It
 | `geometry_matched` | Cell shape only. Length ratios agree within 1% and angles within 0.5°. A conventional cell may differ in shape from the primitive cell. |
 | `structure_matched` | Agreement of lattice, species and atomic sites. Null when the comparison is unavailable or no individual candidate was selected. |
 | `optimise_link_confirmed` | A single successful optimization matches the archived structure and any supplied constraints. This preserves the geometry-based meaning of the existing flag. |
+| `provenance_status` | `partial` for a confirmed structural link, `mismatch` for a conflicting structure or metadata, and `unverified` for insufficient evidence. |
 | `provenance_confirmed` | True when an explicit optimization UUID also matches. False when the supplied constraints cannot be verified against a matching structure. Null when origin is unknown. |
 | `linked_output_path` | Selected output stage, including tentative selections. Null for ambiguous or unattributed rows. |
 | `link_reason` | Machine-readable outcome such as `matched`, `missing_phonopy_yaml`, `positions_mismatch`, `ambiguous_candidates` or `unverified_provenance`. The Phonopy report includes unresolved links. |
 
 The primitive lattice in `phonopy.yaml` must agree with the reciprocal lattice from `qpoints.yaml`. Both structures are reduced without idealization using spglib with a 0.005 Å symmetry tolerance. The reduced cells must agree within 0.1% in length and 0.1° in angle. The site check allows a common origin shift, periodic translations and atom reordering. Every copy in the original relaxed cell must match a site of the same element within 0.005 Å.
+
+**Limit of file-based verification.** Even when `provenance_confirmed=true`, the UUID identifies only the optimization. A file report cannot prove that all displaced force calculations used the same engine, pseudopotentials and basis as the optimization. Verify those inputs independently against workflow records and archived input files before using the results for scientific comparisons. File reports never assign a fully verified status.
 
 Standard Phonopy files do not establish which run supplied the geometry. Archives can optionally add a top-level `provenance` mapping to `phonopy.yaml` with `optimization_uuid`, `engine`, `pseudo_set` or `basis_set`. Each supplied value must match the candidate metadata. A missing candidate value prevents verification. The file readers do not infer a basis or pseudopotential set from the formula. When comparing calculations across different basis sets, check the archived metadata as well as the geometry.
 

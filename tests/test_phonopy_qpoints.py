@@ -285,9 +285,13 @@ def test_scaled_cell_stays_unconfirmed(tmp_path, exit_status):
     yaml_path.write_text(qpoints_text(silicon_cell()))
 
     row = qpoints_summary(yaml_path, [optimise])
-    assert row["linked_output_path"] == "r"
-    assert row["geometry_matched"] is True
-    assert row["optimise_link_confirmed"] is False
+    if exit_status is None:
+        assert row["linked_output_path"] is None
+        assert row["link_reason"] == "failed_optimization"
+    else:
+        assert row["linked_output_path"] == "r"
+        assert row["geometry_matched"] is True
+        assert row["optimise_link_confirmed"] is False
 
 
 @pytest.mark.parametrize(
@@ -323,7 +327,8 @@ def test_confirming_an_optimization_requires_matching_atomic_sites(
     assert row["geometry_matched"] is True
     assert row["optimise_link_confirmed"] is expected
     row = qpoints_summary(yaml_path, [{**optimise, "exit_status": None}])
-    assert row["optimise_link_confirmed"] is False
+    assert row["optimise_link_confirmed"] is None
+    assert row["linked_output_path"] is None
 
 
 def test_cross_engine_match_is_rejected(tmp_path):
@@ -470,6 +475,7 @@ def test_species_mismatch(silicon_archive):
     atoms[0].symbol = "Ge"
     row = qpoints_summary(path, [_optimization(atoms)])
     assert row["link_reason"] == "species_mismatch"
+    assert row["provenance_status"] == "mismatch"
     assert row["structure_matched"] is False
 
 
@@ -509,6 +515,7 @@ def test_fleur_archived_relaxation(tmp_path):
     run.mkdir()
     phonopy = tmp_path / "phonopy"
     phonopy.mkdir()
+    (run / "inp.xml").write_text('<scfLoop minDistance="0.0001"/>')
     xml = run / "out.xml"
     text = (FIXTURES / "fleur" / "out.xml").read_text().replace('l_f="F"', 'l_f="T"')
     forces = '<totalForcesOnRepresentativeAtoms units="Htr/bohr">' + "".join(
@@ -564,11 +571,18 @@ def test_explicit_provenance_disambiguates_only_consistent_metadata(silicon_arch
     row = qpoints_summary(path, [first, second])
     assert row["linked_output_path"] == "old"
     assert row["provenance_confirmed"] is True
+    assert row["provenance_status"] == "partial"
     first["pseudo_set"] = "B"
     row = qpoints_summary(path, [first, second])
     assert row["linked_output_path"] is None
     assert row["structure_matched"] is True
     assert row["provenance_confirmed"] is False
+    assert row["provenance_status"] == "mismatch"
+    del first["pseudo_set"]
+    row = qpoints_summary(path, [first, second])
+    assert row["linked_output_path"] is None
+    assert row["provenance_status"] == "unverified"
+    assert row["link_reason"] == "unverified_provenance"
 
 
 def test_nonfinite_reference_and_relaxed_sites(silicon_archive):

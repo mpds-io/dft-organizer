@@ -113,8 +113,8 @@ def test_parse_fleur_out_xml_physics_fields():
     assert row["scf_iterations_total"] == 450
     assert row["scf_iterations_last"] == 450
     assert row["space_group"] == 224
-    assert row["exit_status"] == 0
-    assert "exit_message" not in row
+    assert row["exit_status"] is None
+    assert "SCF convergence" in row["exit_message"]
 
 
 def test_fleur_iteration_counters(tmp_path):
@@ -209,7 +209,7 @@ def test_parse_fleur_out_error(tmp_path):
     )
     row = parse_fleur_output(out_xml)
     assert row["program_finished"] is True
-    assert row["exit_status"] == 0
+    assert row["exit_status"] is None
 
 
 def test_parse_fleur_scf_threshold(tmp_path):
@@ -278,7 +278,7 @@ def test_parse_fleur_unconverged_residual_without_threshold(tmp_path):
 
     assert row["scf_residual"] == pytest.approx(0.01)
     assert row["scf_converged"] is None
-    assert row["exit_status"] == 0
+    assert row["exit_status"] is None
 
 
 def test_parse_crystal_forces_from_output():
@@ -321,8 +321,8 @@ def test_parse_fleur_text_output_with_energy(tmp_path):
     assert row["total_energy"] == pytest.approx(-100.5 * 27.2114, abs=0.011)
     assert row["bandgap"] == pytest.approx(0.031891 * 27.2114, abs=0.011)
     assert row["program_finished"] is True
-    assert row["exit_status"] == 0
-    assert "exit_message" not in row
+    assert row["exit_status"] is None
+    assert "SCF convergence" in row["exit_message"]
 
 
 def test_report_keeps_phonons_of_a_plain_output(tmp_path):
@@ -429,7 +429,7 @@ def test_report_keeps_failed_rows_out_of_csv_and_lists_them(tmp_path):
     failed = by_path[str(incomplete / "OUTPUT")]
     assert failed["exit_status"] == 1
     assert failed["exit_message"] == "Geometry relaxation did not converge"
-    assert by_path[str(fleur_dir / "out.xml")]["exit_status"] == 0
+    assert by_path[str(fleur_dir / "out.xml")]["exit_status"] is None
 
     csv_text = next(output.glob("summary_*.csv")).read_text()
     assert str(incomplete / "OUTPUT") not in csv_text
@@ -465,6 +465,7 @@ def test_skip_errors_clears_the_csv_but_keeps_the_diagnostics(tmp_path):
 
     csv_text = next(output.glob("summary_*.csv")).read_text()
     assert str(incomplete / "OUTPUT") not in csv_text
+    assert str(fleur_dir / "out.xml") not in csv_text
     assert str(converged / "OUTPUT") in csv_text
 
     report = next(output.glob("report_crystal_*.txt")).read_text()
@@ -527,8 +528,7 @@ def test_require_scf_convergence_keeps_only_confirmed_rows(tmp_path):
 
 def test_require_scf_convergence_drops_unconfirmed_fleur_rows(tmp_path):
     # The FLEUR row of the PR review: a normal completion with no readable
-    # SCF threshold. It stays by default and leaves the CSV with the flag,
-    # while its attributed Phonopy row and frequencies are unaffected
+    # SCF threshold. It remains visible by default but cannot identify phonons.
     data = tmp_path / "calculations"
     fleur_dir = data / "group_a" / "fleur_run"
     phonopy_dir = data / "group_a" / "PhonopyCalculation"
@@ -555,7 +555,7 @@ def test_require_scf_convergence_drops_unconfirmed_fleur_rows(tmp_path):
     rows = read_json_rows(output)
     fleur_row = next(row for row in rows if row["engine"] == "fleur")
     assert fleur_row["scf_converged"] is None
-    assert fleur_row["exit_status"] == 0
+    assert fleur_row["exit_status"] is None
     csv_text = next(output.glob("summary_*.csv")).read_text()
     assert str(fleur_dir / "out.xml") in csv_text
 
@@ -567,18 +567,13 @@ def test_require_scf_convergence_drops_unconfirmed_fleur_rows(tmp_path):
 
     with next(output.glob("summary_*.csv")).open() as stream:
         summary_paths = {row["output_path"] for row in csv.DictReader(stream)}
-    # the Phonopy row keeps the fleur path only in its linked_output_path
-    # column; the FLEUR row itself is gone
     assert str(fleur_dir / "out.xml") not in summary_paths
     assert str(crystal_dir / "OUTPUT") in summary_paths
     assert str(abacus_dir / "running_cell-relax.log") in summary_paths
-    assert str(phonopy_dir / "qpoints.yaml") in summary_paths
-    with next(output.glob("phonon_summary_*.csv")).open() as stream:
-        phonon_rows = list(csv.DictReader(stream))
-    # the phonon table holds only the Phonopy row: the dropped FLEUR row
-    # leaves no frequencies behind
-    assert len(phonon_rows) == 18
-    assert {row["output_path"] for row in phonon_rows} == {str(phonopy_dir / "qpoints.yaml")}
+    assert str(phonopy_dir / "qpoints.yaml") not in summary_paths
+    assert not list(output.glob("phonon_summary_*.csv"))
+    phonon = next(row for row in rows if row.get("source") == "phonopy")
+    assert phonon["linked_output_path"] is None
     # the dropped FLEUR row stays visible in the JSON
     assert str(fleur_dir / "out.xml") in {row["output_path"] for row in read_json_rows(output)}
 
@@ -770,7 +765,7 @@ def test_out_error_order_decides(tmp_path):
 
     (tmp_path / "out.error").write_text("MPI_ABORT was invoked on rank 40\nRun finished successfully\n")
     row = parse_fleur_output(out_xml)
-    assert row["exit_status"] == 0
+    assert row["exit_status"] is None
     assert row["program_finished"] is True
 
 
@@ -797,6 +792,7 @@ def test_qpoints_are_attributed_before_the_engine_filter(tmp_path, engine, mixed
     fleur_dir.mkdir(parents=True)
     phonopy_dir.mkdir(parents=True)
     shutil.copy(FLEUR / "out.xml", fleur_dir / "out.xml")
+    (fleur_dir / "inp.xml").write_text('<scfLoop minDistance="0.0001"/>')
     cell = fleur_cell(tmp_path)
     if mixed:
         abacus_dir = data / "abacus_run"
@@ -945,3 +941,13 @@ def test_crystal_status_and_export_share_one_parse(tmp_path, monkeypatch):
     assert rows[0]["exit_status"] == 0
     assert len(details) == 6
     assert calls == [tmp_path / "OUTPUT"]
+
+
+def test_missing_final_density_cannot_confirm_fleur_scf(tmp_path):
+    xml = tmp_path / "out.xml"
+    text = (FLEUR / "out.xml").read_text()
+    xml.write_text(re.sub(r"<densityConvergence.*?</densityConvergence>", "", text, flags=re.S))
+    (tmp_path / "inp.xml").write_text('<scfLoop minDistance="0.0001"/>')
+    row = parse_fleur_output(xml)
+    assert row["scf_converged"] is None
+    assert row["exit_status"] is None

@@ -137,6 +137,21 @@ def _iteration_counts(filename: Path) -> tuple[int | None, int | None]:
     )
 
 
+def _last_density_distance(filename: Path) -> float | None:
+    """Some relaxation modes omit the residual from masci-tools output."""
+    try:
+        iterations = ET.parse(filename).findall(".//iteration")
+        if not iterations:
+            return None
+        charges = iterations[-1].findall("densityConvergence/chargeDensity")
+        distances = [float(node.attrib["distance"]) for node in charges]
+        if distances and all(math.isfinite(x) and x >= 0 for x in distances):
+            return max(distances)
+    except (OSError, ET.ParseError, KeyError, ValueError):
+        pass
+    return None
+
+
 def _inp_min_distance(filename: Path) -> float | None:
     """Density convergence threshold of this run: from the neighboring
     ``inp.xml`` when present, otherwise from the input embedded in the
@@ -232,6 +247,8 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     results["scf_iterations_total"] = cumulative_steps
     results["scf_iterations_last"] = run_steps
     denconv = parsed_data.get("density_convergence")
+    if denconv is None:
+        denconv = _last_density_distance(filename)
     try:
         results["scf_residual"] = float(denconv) if denconv is not None else None
     except (TypeError, ValueError):
@@ -240,7 +257,9 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     # it is available; without a threshold (minDistance=0 or no inp.xml) the
     # SCF convergence stays undetermined
     min_distance = _inp_min_distance(filename)
-    if results["scf_residual"] is None or not min_distance or min_distance <= 0:
+    if (results["scf_residual"] is None or not math.isfinite(results["scf_residual"])
+            or results["scf_residual"] < 0 or not min_distance
+            or not math.isfinite(min_distance) or min_distance <= 0):
         results["scf_converged"] = None
     else:
         results["scf_converged"] = results["scf_residual"] < min_distance
@@ -287,6 +306,9 @@ def parse_fleur_out_xml(filename: Path) -> dict:
             f"Electronic SCF convergence was not reached "
             f"(density residual {results['scf_residual']} >= threshold {min_distance})"
         )
+    elif results["scf_converged"] is None:
+        results["exit_status"] = None
+        results["exit_message"] = "Cannot verify SCF convergence without a valid residual and threshold"
     elif complete is True and energy is not None:
         results["exit_status"] = 0
     else:
@@ -423,6 +445,7 @@ def parse_fleur_output(filename: Path) -> dict:
         results["exit_status"] = 1
         results["exit_message"] = "Text FLEUR output has no execution time block"
     else:
-        results["exit_status"] = 0
+        results["exit_status"] = None
+        results["exit_message"] = "Cannot verify SCF convergence from text output"
 
     return round_floats(results, 2)

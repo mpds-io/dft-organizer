@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import json
+from dft_organizer.json_utils import json_safe
 import math
 import shutil
 import tempfile
@@ -1269,7 +1270,7 @@ def save_aiida_reports(
     # JSON keeps the full nested structure (cell, positions, ...).
     json_path = save_dir / f"summary_{time_now}.json"
     with open(json_path, "w") as f:
-        json.dump(summary_store, f, indent=2, default=str)
+        json.dump(json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
     print(f"Summary JSON saved to: {json_path}")
 
     if not summary_store:
@@ -1301,7 +1302,7 @@ def save_aiida_reports(
             for k in ("bandgap",):
                 if k in row and row[k] is not None:
                     try:
-                        row[k] = json.dumps(row[k])
+                        row[k] = json.dumps(json_safe(row[k]), allow_nan=False)
                     except Exception:
                         row[k] = None
             for col in _SUMMARY_CSV_COLUMNS:
@@ -1578,7 +1579,7 @@ def save_aiida_phonon_reports(
 
     json_path = save_dir / f"phonon_summary_{time_now}.json"
     with open(json_path, "w") as f:
-        json.dump(summary_store, f, indent=2, default=str)
+        json.dump(json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
     print(f"Phonon JSON saved to: {json_path}")
 
 

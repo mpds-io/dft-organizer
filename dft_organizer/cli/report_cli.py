@@ -2,6 +2,7 @@ from pathlib import Path
 
 import click
 
+from dft_organizer.abacus_parser import AbacusUnavailableError, require_abacus
 from dft_organizer.reporting import generate_reports_only
 
 
@@ -59,6 +60,11 @@ def cli(path: str, aiida: bool, skip_errors: bool, output_dir: str | None, from_
     """
     Generate summary CSV and error reports without archiving.
     """
+    if engine == "abacus":
+        try:
+            require_abacus()
+        except AbacusUnavailableError as exc:
+            raise click.ClickException(str(exc)) from exc
     generate_reports_only(
         Path(path),
         aiida=aiida,

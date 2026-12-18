@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,7 +14,10 @@ import polars as pl
 import pg8000
 import numpy as np
 
-from dft_organizer.abacus_parser import find_abacus_log, parse_abacus_output
+from dft_organizer.abacus_parser import (
+    AbacusUnavailableError, find_abacus_log, parse_abacus_output, require_abacus,
+)
+from dft_organizer.json_utils import json_safe
 from dft_organizer.aiida_utils import extract_uuid_from_path
 from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
@@ -337,6 +341,9 @@ def scan_calculations(
     """
     root_path = Path(root_dir).resolve()
 
+    if engine_type == "abacus":
+        require_abacus()
+    abacus_unavailable = False
     valid_engines = {"crystal", "fleur", "abacus"}
     if engine_type is not None and engine_type not in valid_engines:
         raise ValueError(f"engine_type must be one of {valid_engines} or None, got: {engine_type!r}")
@@ -358,8 +365,16 @@ def scan_calculations(
                 current_dir.parent, [abacus_log.name]
             ):
                 continue
-            summary = parse_abacus_output(abacus_log)
             calc_dir = current_dir.parent if current_dir.name.startswith("OUT.") else current_dir
+            if not abacus_unavailable:
+                try:
+                    summary = parse_abacus_output(abacus_log)
+                except AbacusUnavailableError as exc:
+                    warnings.warn(f"{exc} Skipping ABACUS logs and withholding attribution in affected groups.")
+                    abacus_unavailable = True
+            if abacus_unavailable:
+                calculations.setdefault(calc_dir.parent, []).append({"abacus_unavailable": True})
+                continue
             summary.update(
                 engine="abacus",
                 output_path=str(abacus_log),
@@ -575,18 +590,6 @@ def _unconfirmed_scf_row(row: dict) -> bool:
     return row.get("scf_converged") is not True
 
 
-def _json_safe(value):
-    """Replace non-finite floats with None: strict JSON parsers reject NaN
-    and Infinity literals, so the report holds null instead."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    return value
-
-
 def save_reports(
     root_path: Path,
     summary_store: list[dict],
@@ -606,14 +609,14 @@ def save_reports(
     def _serialize_nested(v):
         if v is None:
             return ""
-        return json.dumps(_json_safe(v), allow_nan=False)
+        return json.dumps(json_safe(v), allow_nan=False)
 
     csv_store = list(summary_store)
     if summary_store:
         # JSON keeps the full nested structure (cell, positions, ...) for audit.
         json_path = save_dir / f"summary_{time_now}.json"
         with open(json_path, "w") as f:
-            json.dump(_json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
+            json.dump(json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
         print(f"Summary JSON saved to: {json_path}")
 
         if strict_filter:
