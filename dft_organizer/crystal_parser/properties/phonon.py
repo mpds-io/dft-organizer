@@ -29,6 +29,11 @@ _MODES_DATA_RE = re.compile(
     re.MULTILINE,
 )
 
+_QPOINT_LINE = re.compile(
+    r"DISPERSION K POINT NUMBER\s+\d+\s+COORD:\s*[A-Za-z]\(\s*"
+    r"([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*\)"
+)
+
 
 def _freq_cm1_to_thz(freq_cm1: float) -> float:
     return freq_cm1 * CM1_TO_THZ
@@ -159,13 +164,7 @@ def parse_phonon_output(path: Path, engine: str = "crystal") -> dict | None:
     """
     path = Path(path)
     if path.is_dir():
-        candidate = path / "PHONON.DAT"
-        if candidate.is_file():
-            return _parse_phonon_dat(candidate)
-        candidate = path / "FREQ.DAT"
-        if candidate.is_file():
-            return _parse_freq_dat(candidate)
-        return None
+        return parse_phonon_output(path / "PHONON.DAT") or parse_phonon_output(path / "FREQ.DAT")
 
     if not path.is_file():
         return None
@@ -182,16 +181,34 @@ def parse_phonon_output(path: Path, engine: str = "crystal") -> dict | None:
         return None
 
 
+def parse_crystal_phonons(
+    output_path: Path, *, allow_side_files: bool = True, text: str | None = None
+) -> dict | None:
+    """Read the first usable phonon result belonging to this CRYSTAL stage."""
+    if allow_side_files:
+        parsed = parse_phonon_output(output_path.parent)
+        if parsed is not None:
+            return parsed
+    try:
+        if text is None:
+            text = output_path.read_text(encoding="utf-8", errors="ignore")
+        return parse_phonon_from_output(text)
+    except (OSError, ValueError):
+        return None
+
+
 def parse_phonon_from_output(text: str) -> dict | None:
     """Parse phonon frequencies from the text of a CRYSTAL ``OUTPUT`` file.
 
-    Scans all ``MODES ... EIGV ... FREQUENCIES ... (CM**-1) (THZ)`` blocks and
-    collects the per-mode THz values. Returns the same summary shape as
-    ``parse_phonon_output`` (``has_phonons``, ``phonon_freq_min``,
-    ``phonon_freq_max``, ``phonon_n_imag``, ``phonon_modes_count``,
-    ``frequency_unit``, ``source_file``, ``details``). The ``details`` list
-    has one entry per mode across all q-point blocks. Returns ``None`` when
-    no MODES block is found.
+    Scans all ``MODES ... EIGV ... FREQUENCIES ... (CM**-1) (THZ)`` blocks.
+    Degenerate mode ranges (``2-   3``) are expanded into one entry per
+    branch, and every statistic (mean, std, number of imaginary modes) is
+    computed over the expanded list. The branch count of the first block
+    (the Gamma point of a FREQCALC run) is reported as ``phonon_modes_count``.
+    The fractional coordinates of each q-point are taken from the
+    ``DISPERSION K POINT NUMBER ... COORD:`` line printed before its block;
+    a block without such a line sits at Gamma. Returns ``None`` when no MODES
+    block is found.
     """
     if not text:
         return None
@@ -202,7 +219,7 @@ def parse_phonon_from_output(text: str) -> dict | None:
 
     all_freqs_thz: list[float] = []
     details: list[dict] = []
-    n_modes = 0
+    modes_count = 0
     n_imag = 0
 
     for block_idx, h in enumerate(headers):
@@ -215,24 +232,30 @@ def parse_phonon_from_output(text: str) -> dict | None:
                 break
         block = text[start:end]
 
+        pre = text[: h.start()]
+        q_matches = _QPOINT_LINE.findall(pre)
+        q_point = [float(v) for v in q_matches[-1]] if q_matches else [0.0, 0.0, 0.0]
+
+        block_branches = 0
         for m in _MODES_DATA_RE.finditer(block):
             mode_lo = int(m.group(1))
             mode_hi = int(m.group(2))
             freq_thz = float(m.group(3))
-            if n_modes == 0:
-                n_modes = mode_hi
+            block_branches = max(block_branches, mode_hi)
             imag = _is_imaginary(freq_thz)
-            if imag:
-                n_imag += 1
-            all_freqs_thz.append(freq_thz)
             for branch_index in range(mode_lo, mode_hi + 1):
+                if imag:
+                    n_imag += 1
+                all_freqs_thz.append(freq_thz)
                 details.append({
-                    "q_point": [None, None, None],
+                    "q_point": q_point,
                     "branch_index": branch_index,
                     "frequency_thz": round(freq_thz, 6),
                     "is_imaginary": imag,
                     "temperature_k": None,
                 })
+        if modes_count == 0 and block_branches:
+            modes_count = block_branches
 
     if not all_freqs_thz:
         return None
@@ -248,7 +271,7 @@ def parse_phonon_from_output(text: str) -> dict | None:
         "phonon_freq_mean": round(freq_mean, 6),
         "phonon_freq_std": round(freq_std, 6),
         "phonon_n_imag": n_imag,
-        "phonon_modes_count": n_modes,
+        "phonon_modes_count": modes_count,
         "temperature_k": 0.0,
         "frequency_unit": "THz",
         "source_file": None,

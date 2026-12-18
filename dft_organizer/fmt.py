@@ -17,6 +17,8 @@ def detect_calculation_code(filepath: Union[str, Path]) -> tuple[str, str]:
 
     # xml fleur
     if header.startswith(b"<?xml"):
+        if Path(filepath).name == "out.xml" and b"<fleurOutput " in header:
+            return "fleur", "FLEUR XML file"
         try:
             tree = ET.parse(filepath)
             root = tree.getroot()
@@ -28,6 +30,11 @@ def detect_calculation_code(filepath: Union[str, Path]) -> tuple[str, str]:
                 return "fleur", "FLEUR out.xml"
         except:
             pass
+        # A truncated or otherwise broken XML does not parse: sniff the root
+        # tag from the header so the file is still reported (and then parsed
+        # into a placeholder row with the parse error)
+        if b"<fleurOutput" in header or b"<fleurInput" in header:
+            return "fleur", "FLEUR XML file (broken XML)"
         return "xml", "Generic XML"
 
     # txt files

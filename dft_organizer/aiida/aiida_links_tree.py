@@ -36,6 +36,41 @@ def load_db_config() -> dict:
     }
 
 
+def structure_endpoints(conn, start_pk: int) -> tuple[str | None, str | None]:
+    """Find the lowest and highest structure-bearing PKs without enumerating paths.
+
+    Traverse each direction separately so siblings are never pulled into
+    the calculation. UNION deduplicates nodes even in cyclic workflows.
+    """
+    sql = """
+    WITH RECURSIVE ancestors(id) AS (
+        SELECT CAST(%s AS integer)
+        UNION
+        SELECT l.input_id FROM db_dblink l JOIN ancestors a ON l.output_id = a.id
+    ), descendants(id) AS (
+        SELECT CAST(%s AS integer)
+        UNION
+        SELECT l.output_id FROM db_dblink l JOIN descendants d ON l.input_id = d.id
+    ), reachable AS (
+        SELECT id FROM ancestors UNION SELECT id FROM descendants
+    )
+    SELECT n.uuid FROM reachable r JOIN db_dbnode n ON n.id = r.id
+    WHERE n.node_type = %s OR EXISTS (
+        SELECT 1 FROM db_dblink l JOIN db_dbnode o ON o.id = l.output_id
+        WHERE l.input_id = n.id AND l.label = 'structure' AND o.node_type = %s
+    )
+    ORDER BY n.id
+    """
+    cursor = conn.cursor()
+    try:
+        kind = StructureData.class_node_type
+        cursor.execute(sql, (start_pk, start_pk, kind, kind))
+        rows = cursor.fetchall()
+        return (str(rows[0][0]), str(rows[-1][0])) if rows else (None, None)
+    finally:
+        cursor.close()
+
+
 def fetch_tree_from_db(conn, start_pk: int) -> List[LinkRecord]:
     cur = conn.cursor()
     records: List[LinkRecord] = []

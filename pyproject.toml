@@ -16,7 +16,10 @@ dependencies = [
     "pycrystal",
     "pg8000",
     "numpy",
+    "scipy",
+    "mpmath>=1.3",
     "ase",
+    "lxml",
     "spglib>=2.5",
     "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",
@@ -40,8 +43,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+phonopy = ["phonopy>=2.19,<3", "h5py>=3"]
 abacus = [
-    "aiida-penteract @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract",
+    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@0.3.3",
 ]
 aiida = [
     "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",

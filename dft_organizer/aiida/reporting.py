@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import json
+from dft_organizer.json_utils import json_safe
 import math
 import shutil
 import tempfile
@@ -16,12 +17,11 @@ import numpy as np
 
 from dft_organizer.aiida.aiida_links_tree import (
     load_db_config,
-    fetch_tree_from_db,
-    find_first_last_structure_uuids,
+    structure_endpoints,
 )
 from dft_organizer.aiida.export import determine_calc_type_summary
 from dft_organizer.crystal_parser import parse_phonon_from_output
-from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
+from dft_organizer.crystal_parser.transport import TRANSPORT_FILES, transport_summary
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 
 
@@ -53,6 +53,10 @@ def _fetch_fleur_seebeck(calc) -> dict | None:
                     "seebeck_coefficient_uvk": sd.get("seebeck_coefficient_uvk"),
                     "mu_ev": sd.get("mu_ev"),
                     "temperature_k": pd.get("temperature_k"),
+                    "seebeck_source": "aiida",
+                    "seebeck_parameters_source": "workchain",
+                    **{k: pd.get(k) for k in ("carrier_type", "doping_cm3", "dos_integral",
+                                             "N_0K", "spin_polarized")},
                 }
             except Exception:
                 return None
@@ -93,8 +97,7 @@ def _get_fleur_displacement(calc, conn) -> dict:
     }
 
     try:
-        links = fetch_tree_from_db(conn, calc.pk)
-        first_s_uuid, last_s_uuid = find_first_last_structure_uuids(links)
+        first_s_uuid, last_s_uuid = structure_endpoints(conn, calc.pk)
     except Exception:
         return result
 
@@ -123,7 +126,7 @@ def _build_date_filter(from_date: str | None, to_date: str | None) -> dict:
     if from_date:
         filt[">="] = datetime.strptime(from_date, "%Y-%m-%d")
     if to_date:
-        filt["<="] = datetime.strptime(to_date, "%Y-%m-%d")
+        filt["<"] = datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)
     return filt
 
 
@@ -186,7 +189,8 @@ def _spglib_from_attrs(struct_attrs: dict) -> int | None:
         numbers = [_ase_an.get(sym, 0) for sym in symbols_list]
         positions = [s.get("position", [0, 0, 0]) for s in sites]
         if cell and numbers:
-            return get_space_group_robust(cell, positions, numbers)
+            fractional = np.linalg.solve(np.asarray(cell).T, np.asarray(positions).T).T
+            return get_space_group_robust(cell, fractional, numbers)
     except Exception:
         pass
     return None
@@ -393,6 +397,10 @@ def _extract_mpds_id_from_provenance(calc) -> str | None:
 
 
 _null_summary_keys = [
+    "scf_iterations_total",
+    "scf_iterations_last",
+    "scf_converged",
+    "scf_residual",
     "a",
     "b",
     "c",
@@ -977,21 +985,7 @@ def _retrieved_file_text(calc, fname: str) -> str | None:
 def _enrich_crystal_extras(
     summary_store: list[dict[str, Any]], crystal_uuids: list[str]
 ) -> None:
-    """Enrich CRYSTAL summaries with phonon frequencies and Seebeck data.
-
-    For ``calc_type == 'phonon'`` rows, parse the MODES block of the
-    retrieved ``OUTPUT`` file (via :func:`parse_phonon_from_output`) and fill
-    ``has_phonons``, ``phonon_freq_min``, ``phonon_freq_max``,
-    ``phonon_n_imag``, ``phonon_modes_count``. For ``calc_type == 'transport'``
-    rows, parse the retrieved ``SEEBECK.DAT`` (via
-    :func:`parse_seebeck_first_line`) and fill ``seebeck_coefficient_uvk``,
-    ``mu_ev``, ``temperature_k``.
-
-    As a fallback, ``scf`` rows whose retrieved repository contains
-    ``SEEBECK.DAT`` are reclassified to ``transport`` (and parsed), matching
-    the file-based detection used by the local-filesystem scan
-    (``crystal_parser/summary.py``).
-    """
+    """Read available CRYSTAL transport tensors with the shared file parser."""
     uuid_to_idx = {
         s["uuid"]: i
         for i, s in enumerate(summary_store)
@@ -1017,7 +1011,7 @@ def _enrich_crystal_extras(
             repo_names = set()
 
         effective_type = calc_type
-        if calc_type == "scf" and "SEEBECK.DAT" in repo_names:
+        if calc_type in ("scf", "properties") and repo_names & TRANSPORT_FILES:
             effective_type = "transport"
             summary["calc_type"] = "transport"
 
@@ -1032,27 +1026,16 @@ def _enrich_crystal_extras(
                 print(f"  Crystal phonon: {phonon_count}/{len(crystal_uuids)}")
 
         elif effective_type == "transport":
-            if "SEEBECK.DAT" not in repo_names:
-                continue
-            try:
-                tmp_dir = Path(tempfile.mkdtemp())
-                try:
-                    dst = tmp_dir / "SEEBECK.DAT"
-                    with (
-                        calc.outputs.retrieved.open("SEEBECK.DAT", "rb") as src,
-                        open(dst, "wb") as out,
-                    ):
-                        shutil.copyfileobj(src, out)
-                    avg_s, _components, temperature, mu = parse_seebeck_first_line(
-                        str(dst)
-                    )
-                    summary["seebeck_coefficient_uvk"] = avg_s * 1e6
-                    summary["mu_ev"] = mu
-                    summary["temperature_k"] = temperature
-                finally:
-                    shutil.rmtree(tmp_dir, ignore_errors=True)
-            except Exception:
-                pass
+            with tempfile.TemporaryDirectory() as directory:
+                for name in sorted(repo_names & TRANSPORT_FILES):
+                    dst = Path(directory) / name
+                    try:
+                        with calc.outputs.retrieved.open(name, "rb") as src, dst.open("wb") as out:
+                            shutil.copyfileobj(src, out)
+                    except Exception as exc:
+                        dst.unlink(missing_ok=True)
+                        summary["transport_error"] = f"{name}: {exc}"
+                summary.update(transport_summary(Path(directory)))
             seebeck_count += 1
             if seebeck_count % 25 == 0:
                 print(f"  Crystal seebeck: {seebeck_count}/{len(crystal_uuids)}")
@@ -1115,6 +1098,14 @@ def _enrich_fleur_extras(
             if "number_of_iterations_total" in op:
                 try:
                     summary["n_iterations"] = int(op["number_of_iterations_total"])
+                    # Cumulative counter of the file-based report; may include
+                    # the previous runs of a restart chain
+                    summary["scf_iterations_total"] = int(op["number_of_iterations_total"])
+                except (TypeError, ValueError):
+                    pass
+            if "number_of_iterations" in op:
+                try:
+                    summary["scf_iterations_last"] = int(op["number_of_iterations"])
                 except (TypeError, ValueError):
                     pass
         except Exception:
@@ -1180,6 +1171,10 @@ _SUMMARY_CSV_COLUMNS = [
     "fermi_energy",
     "magnetic_moment",
     "n_iterations",
+    "scf_iterations_total",
+    "scf_iterations_last",
+    "scf_converged",
+    "scf_residual",
     "seebeck_coefficient_uvk",
     "mu_ev",
     "temperature_k",
@@ -1201,6 +1196,7 @@ _SUMMARY_CSV_COLUMNS = [
 # ``symbols`` are represented by ``composition_n_atoms``; ``positions`` is just
 # too verbose. They all remain in the JSON dump for full traceability.
 _CSV_DROP_COLUMNS = [
+    "transport_details",
     "positions",
     "cell",
     "numbers",
@@ -1255,7 +1251,7 @@ def save_aiida_reports(
     # JSON keeps the full nested structure (cell, positions, ...).
     json_path = save_dir / f"summary_{time_now}.json"
     with open(json_path, "w") as f:
-        json.dump(summary_store, f, indent=2, default=str)
+        json.dump(json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
     print(f"Summary JSON saved to: {json_path}")
 
     if not summary_store:
@@ -1272,6 +1268,8 @@ def save_aiida_reports(
     else:
         csv_store = list(summary_store)
 
+    from dft_organizer.reporting import write_transport_csv
+    write_transport_csv(csv_store, save_dir, time_now)
     if not csv_store:
         print("No rows passed the strict filter; CSV not written.")
         return
@@ -1287,7 +1285,7 @@ def save_aiida_reports(
             for k in ("bandgap",):
                 if k in row and row[k] is not None:
                     try:
-                        row[k] = json.dumps(row[k])
+                        row[k] = json.dumps(json_safe(row[k]), allow_nan=False)
                     except Exception:
                         row[k] = None
             for col in _SUMMARY_CSV_COLUMNS:
@@ -1386,6 +1384,23 @@ def save_aiida_reports(
     print("=" * 60 + "\n")
 
 
+def merge_phonon_rows(rows, phonons):
+    """Enrich the exact WorkChain/CalcJob, avoiding a second row for its child."""
+    by_pk = {p["pk"]: p for p in phonons}
+    children = set()
+    for row in rows:
+        row["match_uuid"] = str(row["uuid"])
+        phonon = by_pk.get(row["pk"])
+        if phonon is None:
+            continue
+        row.update({key: value for key, value in phonon.items() if value is not None})
+        row["calc_type"] = "phonon"
+        if phonon.get("phonopy_uuid"):
+            row["match_uuid"] = phonon["phonopy_uuid"]
+            children.add(row["match_uuid"])
+    return [r for r in rows if str(r["uuid"]) not in children]
+
+
 def generate_aiida_reports(
     label: str | None = None,
     from_date: str | None = None,
@@ -1399,6 +1414,7 @@ def generate_aiida_reports(
     strict_filter: bool = True,
     provider: str | None = None,
     machine_type: str | None = None,
+    combined: bool = False,
 ) -> None:
     """
     Generate summary CSV, JSON, and error report from AiiDA database.
@@ -1428,32 +1444,28 @@ def generate_aiida_reports(
         machine_type=machine_type,
     )
 
-    if calc_type and calc_type != "transport" and summary_store:
+    if combined and summary_store and calc_type in (None, "phonon"):
+        from dft_organizer.phonon_utils import scan_phonon_workchains
+
+        phonons = scan_phonon_workchains(
+            from_date=from_date, to_date=to_date, skip_errors=skip_errors,
+            provider=provider, machine_type=machine_type,
+        )
+        summary_store = merge_phonon_rows(summary_store, phonons)
+
+    if calc_type and summary_store:
         before = len(summary_store)
         summary_store = [s for s in summary_store if s.get("calc_type") == calc_type]
         print(
             f"Filtering calc_type={calc_type!r}: {before} -> {len(summary_store)} rows"
         )
 
-    if summary_store:
-        empty_transport = [
-            s
-            for s in summary_store
-            if s.get("calc_type") == "transport"
-            and s.get("seebeck_coefficient_uvk") is None
-        ]
-        if empty_transport:
-            print(
-                f"Dropping {len(empty_transport)} transport calcs with empty Seebeck (exit_status=0 but no data)"
-            )
-            summary_store = [
-                s
-                for s in summary_store
-                if not (
-                    s.get("calc_type") == "transport"
-                    and s.get("seebeck_coefficient_uvk") is None
-                )
-            ]
+    summary_store = [
+        row for row in summary_store
+        if row.get("calc_type") != "transport"
+        or row.get("seebeck_coefficient_uvk") is not None
+        or row.get("transport_details")
+    ]
 
     if max_duration and max_duration > 0 and summary_store:
         before = len(summary_store)
@@ -1564,7 +1576,7 @@ def save_aiida_phonon_reports(
 
     json_path = save_dir / f"phonon_summary_{time_now}.json"
     with open(json_path, "w") as f:
-        json.dump(summary_store, f, indent=2, default=str)
+        json.dump(json_safe(summary_store), f, indent=2, default=str, allow_nan=False)
     print(f"Phonon JSON saved to: {json_path}")
 
 

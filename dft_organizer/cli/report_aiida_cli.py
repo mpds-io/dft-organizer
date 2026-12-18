@@ -3,6 +3,7 @@ from dft_organizer.aiida.reporting import generate_aiida_reports
 
 
 @click.command()
+@click.option("--combined", is_flag=True, help="Include phonon frequencies and thermodynamics in the general CSV.")
 @click.option(
     "--label", type=str, default=None, help="Filter by calculation label (exact match)."
 )
@@ -80,6 +81,7 @@ from dft_organizer.aiida.reporting import generate_aiida_reports
     "Default: read from /etc/yascheduler/yascheduler.conf.",
 )
 def cli(
+    combined,
     label,
     output_dir,
     from_date,
@@ -101,6 +103,7 @@ def cli(
     No archives are created — this is a reporting-only command.
     """
     generate_aiida_reports(
+        combined=combined,
         label=label,
         from_date=from_date,
         to_date=to_date,
