@@ -15,8 +15,7 @@ import numpy as np
 
 from dft_organizer.aiida.aiida_links_tree import (
     load_db_config,
-    fetch_tree_from_db,
-    find_first_last_structure_uuids,
+    structure_endpoints,
 )
 from dft_organizer.aiida.export import determine_calc_type_summary
 from dft_organizer.crystal_parser import parse_phonon_from_output
@@ -92,8 +91,7 @@ def _get_fleur_displacement(calc, conn) -> dict:
     }
 
     try:
-        links = fetch_tree_from_db(conn, calc.pk)
-        first_s_uuid, last_s_uuid = find_first_last_structure_uuids(links)
+        first_s_uuid, last_s_uuid = structure_endpoints(conn, calc.pk)
     except Exception:
         return result
 
@@ -185,7 +183,8 @@ def _spglib_from_attrs(struct_attrs: dict) -> int | None:
         numbers = [_ase_an.get(sym, 0) for sym in symbols_list]
         positions = [s.get("position", [0, 0, 0]) for s in sites]
         if cell and numbers:
-            return get_space_group_robust(cell, positions, numbers)
+            fractional = np.linalg.solve(np.asarray(cell).T, np.asarray(positions).T).T
+            return get_space_group_robust(cell, fractional, numbers)
     except Exception:
         pass
     return None

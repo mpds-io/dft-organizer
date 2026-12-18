@@ -95,9 +95,9 @@ def enrich_with_aiida_data(summary_store: list[dict[str, Any]]) -> None:
             continue
 
         summary["pk"] = None
-        summary["space_group"] = None
+        summary.setdefault("space_group", None)
         summary["cost_eur"] = None
-        summary["calc_date"] = None
+        summary.setdefault("calc_date", None)
         summary["mpds_id"] = None
 
         try:
@@ -113,7 +113,7 @@ def enrich_with_aiida_data(summary_store: list[dict[str, Any]]) -> None:
             ase_atoms = struct.get_ase()
             sg = get_space_group_robust(
                 ase_atoms.cell,
-                ase_atoms.positions,
+                ase_atoms.get_scaled_positions(),
                 ase_atoms.get_atomic_numbers(),
             )
             if sg is not None:
@@ -183,8 +183,7 @@ def enrich_fleur_with_displacement(summary_store: list[dict[str, Any]]) -> None:
     from aiida.orm import load_node
 
     from dft_organizer.aiida.aiida_links_tree import (
-        fetch_tree_from_db,
-        find_first_last_structure_uuids,
+        structure_endpoints,
         load_db_config,
     )
 
@@ -214,8 +213,7 @@ def enrich_fleur_with_displacement(summary_store: list[dict[str, Any]]) -> None:
             start_pk = calc.pk
 
             try:
-                links = fetch_tree_from_db(conn, start_pk)
-                first_s_uuid, last_s_uuid = find_first_last_structure_uuids(links)
+                first_s_uuid, last_s_uuid = structure_endpoints(conn, start_pk)
             except Exception as e:
                 print(f"Cannot build provenance tree for pk={start_pk}: {e}")
                 continue
