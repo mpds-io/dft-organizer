@@ -79,6 +79,7 @@ def test_calculation_is_identified_by_a_compatible_cell():
 
 
 def test_qpoints_are_reported_with_the_next_calculation(tmp_path):
+    pytest.importorskip("aiida_abacus")
     data = tmp_path / "calculations"
     relax = data / "relax"
     relax.mkdir(parents=True)
@@ -365,6 +366,7 @@ def test_volume_match_with_a_different_shape_stays_unconfirmed(tmp_path):
 
 
 def test_failed_relaxation_keeps_the_q_points_unattributed(tmp_path):
+    pytest.importorskip("aiida_abacus")
     data = tmp_path / "calculations"
     relax = data / "relax"
     relax.mkdir(parents=True)

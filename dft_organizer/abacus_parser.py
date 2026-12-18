@@ -30,7 +30,7 @@ def require_abacus():
         from aiida_abacus.parsers import raw_parsers
     except ImportError as exc:
         raise AbacusUnavailableError(
-            "ABACUS file reports require aiida-abacus 0.3.3. Install with pip install '.[abacus]'."
+            "ABACUS file reports require Python 3.10+ and aiida-abacus 0.3.3. Install with pip install '.[abacus]'."
         ) from exc
     required = ("AbacusRawParser", "InternalParametersParser", "StruParser", "order_stru_candidates")
     if not all(hasattr(raw_parsers, name) for name in required):

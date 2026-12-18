@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 from pathlib import Path
 import shutil
 import re
 from datetime import datetime
-from enum import StrEnum, unique
+from enum import Enum, unique
 
 from aiida.orm import load_node, QueryBuilder, CalcJobNode
 from aiida_crystal_dft.io.d12 import D12
@@ -21,7 +23,9 @@ def _ensure_aiida():
 
 
 @unique
-class CalcLabel(StrEnum):
+class CalcLabel(str, Enum):
+    __str__ = str.__str__
+
     ELECTRON = "ELECTRON"
     PHONON = "PHONON"
     HFORM = "HFORM"

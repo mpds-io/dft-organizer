@@ -12,13 +12,17 @@ It also supports unpacking 7z archives and restoring archived calculation direct
 
 ## Installation
 
-Requires Python ≥ 3.10 and `7z` command-line tool.
+Requires Python ≥ 3.9 and `7z` command-line tool.
 
-Install via pip: `pip install .`
+Install the base package with `pip install .`. This works without Bitbucket access.
 
-AiiDA is an optional dependency: reports read from files work without it. Install the extra `aiida` (`pip install .[aiida]`) for the commands that read the AiiDA database (`dft-export-aiida`, `dft-report-aiida`, `dft-report-phonons`).
+For ABACUS file reports, use Python 3.10+ and run `pip install '.[abacus]'`. This extra installs `aiida-abacus` from the private Bitbucket repository via SSH. You need a key with read access.
 
-For ABACUS file reports, install `pip install '.[abacus]'`. Only this extra needs SSH access to the private Bitbucket repository for `aiida-abacus` 0.3.3. Without a compatible parser, explicitly requesting `--engine abacus` fails with installation instructions. Other scans warn once, skip ABACUS logs and leave q-points in affected groups unattributed to avoid assigning them to the wrong engine.
+For AiiDA database reports and exports, run `pip install '.[aiida]'`. File reports do not require AiiDA.
+
+For `dft-report-phonons`, use Python 3.11+ and install both extras with `pip install /path/to/ab_initio_calculations '.[aiida,phonons]'`. Replace the path with your local checkout of `ab_initio_calculations`, which is unavailable on PyPI. Reading Phonopy `qpoints.yaml` files with `dft-report` does not require these extras.
+
+Without a compatible parser, explicitly requesting `--engine abacus` fails with installation instructions. Other scans warn once, skip ABACUS logs and leave q-points in affected groups unattributed to avoid assigning them to the wrong engine.
 
 
 ## Command-line Interface
@@ -252,7 +256,7 @@ Phonon frequencies are parsed from the `MODES ... FREQUENCIES (CM**-1) (THZ)` bl
 
 dft-report-aiida --engine abacus [--from-date YYYY-MM-DD] [--to-date YYYY-MM-DD] [--skip-errors] [--calc-type TYPE] [--no-strict-filter] [--output-dir DIR]
 
-ABACUS calculations are read from the database like those of the other engines, so this command needs the extra `aiida` (`pip install .[aiida]`).
+Install both extras with `pip install '.[aiida,abacus]'` to read calculations from AiiDA and parse their retrieved ABACUS logs.
 
 - The structure comes from the relaxed structure stored as output of a relaxation, and from the input structure of an SCF run.
 - The energy, forces and stress come from the results stored with the calculation when it was parsed.

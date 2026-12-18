@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytest.importorskip("aiida_abacus")
+
 from dft_organizer.abacus_parser import read_structure
 from dft_organizer.aiida.reporting import enrich_abacus_summary
 
