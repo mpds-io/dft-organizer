@@ -1,9 +1,13 @@
 [project]
 name = "dft-organizer"
-version = "0.2.0"
+version = "0.3.0"
 description = "DFT materials data organizer with error parsing and archiving"
 authors = [
-    { name = "Alina Zhidkovskaya", email = "alina@mpds.io" }
+    { name = "Alina Zhidkovskaya", email = "alina@mpds.io" },
+    { name = "Anton Domnin", email = "a.v.daomnin@gmail.com" },
+    { name = "Sergei Korolev", email = "knopki@duck.com" },
+    { name = "Gumar Arutynian", email = "legendary.killtell@gmail.com" },
+    { name = "Evgeny Blokhin", email = "eb@tilde.pro" }
 ]
 dependencies = [
     "click>=8.1",
@@ -37,14 +41,14 @@ classifiers = [
 
 [project.optional-dependencies]
 abacus = [
-    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@0.3.3",
+    "aiida-penteract @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract",
 ]
 aiida = [
     "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
 ]
 phonons = [
     "phonopy",
-    "ab_initio_calculations",
+    "ab_initio_calculations @ git+https://github.com/mpds-io/ab_initio_calculations",
 ]
 
 [project.scripts]
