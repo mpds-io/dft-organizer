@@ -73,7 +73,25 @@ from dft_organizer.reporting import generate_reports_only
     is_flag=True,
     help="Keep normally completed FLEUR runs with minDistance=0 under --skip-errors.",
 )
+@click.option(
+    "--seebeck-temperature",
+    type=click.FloatRange(min=0, min_open=True),
+    help="FLEUR DOS temperature (K).",
+)
+@click.option(
+    "--doping-cm3",
+    type=click.FloatRange(min=0),
+    help="FLEUR carrier concentration (cm^-3).",
+)
+@click.option("--carrier-type", type=click.Choice(["hole", "electron"]))
+@click.option(
+    "--fermi-energy-ev", type=float, help="Initial chemical potential estimate (eV)."
+)
 def cli(
+    seebeck_temperature,
+    doping_cm3,
+    carrier_type,
+    fermi_energy_ev,
     combined,
     phonon_path,
     to_date,
@@ -91,6 +109,15 @@ def cli(
     """
     Generate summary CSV and error reports without archiving.
     """
+    params = dict(
+        temperature_k=seebeck_temperature,
+        doping_cm3=doping_cm3,
+        carrier_type=carrier_type,
+        fermi_energy_ev=fermi_energy_ev,
+    )
+    params = {k: v for k, v in params.items() if v is not None}
+    if params and aiida:
+        raise click.UsageError("FLEUR DOS overrides require --no-aiida")
     if from_date and to_date and from_date > to_date:
         raise click.UsageError("--from-date cannot be later than --to-date")
     from_date = from_date.date().isoformat() if from_date else None
@@ -122,6 +149,7 @@ def cli(
     generate_reports_only(
         Path(path),
         aiida=aiida,
+        seebeck_params=params,
         skip_errors=skip_errors,
         output_dir=Path(output_dir) if output_dir else None,
         from_date=from_date,

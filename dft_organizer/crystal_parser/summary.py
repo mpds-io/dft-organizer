@@ -9,11 +9,9 @@ from pycrystal import CRYSTOUT, CRYSTOUT_Error
 from ase.geometry import cell_to_cellpar
 
 from dft_organizer.ase_utils import get_formula
-from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
+from .spectra import side_properties
+from .transport import TRANSPORT_FILES as _TRANSPORT_FILES, transport_summary
 from dft_organizer.crystal_parser.properties.phonon import parse_crystal_phonons
-
-_TRANSPORT_FILES = {"SEEBECK.DAT", "SIGMA.DAT", "KAPPA.DAT", "TDF.DAT", "SIGMAS.DAT"}
-
 
 def refine_crystal_properties_type(
     calc_dir: Path, output_path: Path, allow_side_files: bool = True
@@ -43,7 +41,7 @@ def refine_crystal_properties_type(
             return "phonon"
         if "ELASTIC.DAT" in names:
             return "elastic"
-        if {"BAND.DAT", "DOSS.DAT"} & names:
+        if {"BAND.DAT", "DOSS.DAT", "FORT.25"} & names:
             return "electron"
 
     try:
@@ -155,13 +153,6 @@ def _forces_from_text(text: str) -> list[list[float]] | None:
     return forces or None
 
 
-def _side_file_has_data(path: Path) -> bool:
-    try:
-        return path.is_file() and path.stat().st_size > 0
-    except OSError:
-        return False
-
-
 def _crystal_result_ready(
     output_path: Path,
     subtype: str,
@@ -172,6 +163,8 @@ def _crystal_result_ready(
     prop_stage: bool = False,
     allow_side_files: bool = True,
     phonon_cache: dict | None = None,
+    transport: dict | None = None,
+    spectra: dict | None = None,
 ) -> tuple[bool | None, str]:
     """Whether the required result of the run is present, and why it is not.
 
@@ -179,26 +172,15 @@ def _crystal_result_ready(
     properties-only OUTPUT): the SCF energy is not its result, and a generic
     properties run without side files has no defined result to confirm.
     """
-    calc_dir = output_path.parent
     if optgeom:
         return ion_converged is True, "Geometry relaxation did not converge"
     if subtype == "transport":
-        present = False
-        for name in sorted(_TRANSPORT_FILES):
-            candidate = calc_dir / name
-            if candidate.is_file():
-                try:
-                    parse_seebeck_first_line(str(candidate))
-                    present = True
-                except Exception:
-                    present = False
-                break
-        return present, "No transport data in SEEBECK.DAT"
+        return bool(transport and transport.get("transport_details")), "No valid CRYSTAL transport data"
     if subtype == "electron":
-        present = _side_file_has_data(calc_dir / "BAND.DAT") or _side_file_has_data(calc_dir / "DOSS.DAT")
+        present = bool({"fort.25", "BAND.DAT", "DOSS.DAT"} & (spectra or {}).keys())
         return present, "No band data (BAND.DAT/DOSS.DAT)"
     if subtype == "elastic":
-        present = _side_file_has_data(calc_dir / "ELASTIC.DAT")
+        present = "ELASTIC.DAT" in (spectra or {})
         return present, "No elastic constants data (ELASTIC.DAT)"
     if subtype == "phonon":
         parsed = parse_crystal_phonons(
@@ -340,8 +322,11 @@ def _parse_properties_only(path: Path, phonon_cache: dict | None = None) -> dict
     program_finished = _PROPS_TIMING.search(content) is not None
     results["program_finished"] = program_finished
     subtype = refine_crystal_properties_type(path.parent, path)
+    transport = transport_summary(path.parent) if subtype == "transport" else {}
+    side = side_properties(path.parent) if subtype in ("electron", "elastic", "transport") else {}
     result_ready, result_message = _crystal_result_ready(
-        path, subtype, False, None, None, content, prop_stage=True, phonon_cache=phonon_cache
+        path, subtype, False, None, None, content, prop_stage=True, phonon_cache=phonon_cache,
+        transport=transport, spectra=side.get("crystal_spectra")
     )
 
     duration_match = re.search(r"TOTAL CPU TIME\s*=\s*([\d.]+)", content)
@@ -362,17 +347,8 @@ def _parse_properties_only(path: Path, phonon_cache: dict | None = None) -> dict
     elif "CONDUCTING STATE" in content:
         results["bandgap"] = 0.0
 
-    seebeck_file = path.parent / "SEEBECK.DAT"
-    if seebeck_file.exists():
-        try:
-            avg_s, S_components, temperature, mu = parse_seebeck_first_line(
-                str(seebeck_file)
-            )
-            results["seebeck_coefficient_uvk"] = avg_s * 1e6
-            results["mu_ev"] = mu
-            results["temperature_k"] = temperature
-        except Exception:
-            pass
+    results.update(transport)
+    results.update(side)
 
     atom_block = re.search(
         r"ATOM\s+N\.AT\.\s+SHELL\s+X\(A\)\s+Y\(A\)\s+Z\(A\)\s+EXAD\s+N\.ELECT\.\s*\n([\s\S]*?)\n\s*\*{2,}",
@@ -503,6 +479,33 @@ def _crystal_unreadable(path: Path, error: Exception) -> dict:
     return round_floats(results, 2)
 
 
+def crystal_properties(content):
+    """Expose additional parsed CRYSTAL properties at their printed precision."""
+    row = {}
+    elastic = content.get("elastic") or {}
+    for key in ("K_V", "G_V", "K_R", "G_R", "K", "G", "E", "v"):
+        value = elastic.get(key)
+        if value is not None and math.isfinite(value):
+            row[f"elastic_{key}"] = value
+    nested = {}
+    for section, keys in (
+        ("elastic", ("elastic_constants", "elastic_moduli")),
+        ("phonons", ("td", "born_charges", "ir_active", "raman_active")),
+        ("optics", ("refrind", "birefringence")),
+        ("electrons", ("bands", "dos")),
+    ):
+        for key in keys:
+            value = (content.get(section) or {}).get(key)
+            if value is not None and (not hasattr(value, "__len__") or len(value)):
+                nested[key] = value
+    phonons = content.get("phonons") or {}
+    if phonons.get("zpe") is not None:
+        row["crystal_zpe_ev"] = phonons["zpe"]
+    if nested:
+        row["crystal_properties"] = nested
+    return row
+
+
 def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dict:
     try:
         co = CRYSTOUT(str(path))
@@ -510,7 +513,10 @@ def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dic
     except CRYSTOUT_Error as e:
         if "PROPERTIES output with insufficient information" in str(e):
             print(f"CRYSTAL OUTPUT file: {path} is PROPERTIES-only, parsing manually")
-            return round_floats(_parse_properties_only(path, phonon_cache), 2)
+            raw = _parse_properties_only(path, phonon_cache)
+            if "transport_details" in raw or "crystal_spectra" in raw:
+                return raw
+            return round_floats(raw, 2)
         return _crystal_unreadable(path, e)
     except Exception as e:
         # pycrystal raises bare ValueError/KeyError/IndexError on damaged
@@ -600,23 +606,16 @@ def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dic
     subtype = refine_crystal_properties_type(
         path.parent, path, allow_side_files=allow_side_files
     )
+    transport = transport_summary(path.parent) if subtype == "transport" else {}
+    side = side_properties(path.parent) if subtype in ("electron", "elastic", "transport") else {}
     result_ready, result_message = _crystal_result_ready(
         path, subtype, optgeom, ion_converged, energy, text,
         prop_stage=prop_stage, allow_side_files=allow_side_files, phonon_cache=phonon_cache,
+        transport=transport, spectra=side.get("crystal_spectra"),
     )
 
-    # seebeck
-    seebeck_file = path.parent / "SEEBECK.DAT"
-    if allow_side_files and seebeck_file.exists():
-        try:
-            avg_s, S_components, temperature, mu = parse_seebeck_first_line(str(seebeck_file))
-            results["seebeck_coefficient_uvk"] = avg_s * 1e6
-            results["mu_ev"] = mu
-            results["temperature_k"] = temperature
-        except Exception:
-            results["seebeck_coefficient_uvk"] = float("nan")
-            results["mu_ev"] = float("nan")
-            results["temperature_k"] = float("nan")
+    if subtype == "elastic" and not optgeom and (content.get("elastic") or {}).get("elastic_constants"):
+        result_ready = True
 
     # band gap
     bandgap = float("nan")
@@ -674,6 +673,9 @@ def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dic
     for key in ("total_energy", "fermi_energy", "final_forces", "cell", "positions"):
         if results.get(key) is not None:
             summary[key] = results[key]
+    summary.update(crystal_properties(content))
+    summary.update(transport)
+    summary.update(side)
     return summary
 
 

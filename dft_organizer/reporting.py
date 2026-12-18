@@ -18,6 +18,7 @@ from dft_organizer.abacus_parser import (
     AbacusUnavailableError, find_abacus_log, parse_abacus_output, require_abacus,
 )
 from dft_organizer.json_utils import json_safe
+from dft_organizer.crystal_parser.transport import TRANSPORT_FILES
 from dft_organizer.aiida_utils import extract_uuid_from_path
 from dft_organizer.phonopy_files import force_constants_summary
 from dft_organizer.phonopy_qpoints import append_details, qpoints_summary, register_calculation
@@ -160,6 +161,10 @@ def _fetch_fleur_seebeck(calc) -> dict | None:
                     "seebeck_coefficient_uvk": sd.get("seebeck_coefficient_uvk"),
                     "mu_ev": sd.get("mu_ev"),
                     "temperature_k": pd.get("temperature_k"),
+                    "seebeck_source": "aiida",
+                    "seebeck_parameters_source": "workchain",
+                    **{k: pd.get(k) for k in ("carrier_type", "doping_cm3", "dos_integral",
+                                             "N_0K", "spin_polarized")},
                 }
             except Exception:
                 return None
@@ -325,6 +330,7 @@ def scan_calculations(
     phonon_path: Path | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
+    seebeck_params: dict | None = None,
 ) -> tuple[list[dict[str, Any]], dict, dict, list[dict[str, Any]]]:
     """
     Go through directory tree, parse outputs and generate error reports.
@@ -355,6 +361,13 @@ def scan_calculations(
     error_dict_fleur: dict = {}
     phonon_store: list[dict[str, Any]] = []
     phonopy_files: list[Path] = []
+    kappa_files = set()
+
+    def collect_kappa(directory, names):
+        if not aiida and not engine_type and calculation_type in ("all", "transport"):
+            kappa_files.update(directory / name for name in names
+                               if name.startswith("kappa") and name.endswith(".hdf5"))
+
     structure_rows = []
     calculations: dict[Path, list[dict]] = {}
 
@@ -364,6 +377,9 @@ def scan_calculations(
 
     for dirpath, dirnames, filenames in os.walk(root_path, topdown=False):
         current_dir = Path(dirpath)
+        collect_kappa(current_dir, filenames)
+        if not aiida and calculation_type == "transport" and "Local.1" not in filenames and TRANSPORT_FILES.isdisjoint(filenames):
+            continue
         if "qpoints.yaml" in filenames and (current_dir / "qpoints.yaml").is_file():
             phonopy_files.append(current_dir / "qpoints.yaml")
         elif "force_constants.hdf5" in filenames and "phonopy.yaml" in filenames:
@@ -486,9 +502,31 @@ def scan_calculations(
                 isinstance(summary.get("sum_sq_disp"), float) and math.isnan(summary.get("sum_sq_disp", 0))
             ) and float(summary.get("sum_sq_disp", 0)) > 0.001
             summary["calc_type"] = "optimise" if (is_relax or has_disp) else "scf"
+            if (not aiida and "Local.1" in filenames and not is_relax
+                    and isinstance(fleur_modes, dict) and fleur_modes.get("dos") is not False):
+                summary["calc_type"] = "transport"
+                if calculation_type in ("all", "transport") and engine_type in (None, "fleur"):
+                    from .fleur_parser.seebeck import file_seebeck
+
+                    try:
+                        summary.update(file_seebeck(current_dir, seebeck_params))
+                        if (fleur_modes.get("dos")
+                                and summary.get("program_finished") is True
+                                and summary.get("exit_status") is None
+                                and summary.get("scf_converged") is not False):
+                            summary.update(exit_status=0, exit_message="")
+                    except Exception as exc:
+                        summary["transport_error"] = str(exc)
+                        summary["exit_status"] = 1
+                        summary["exit_message"] = f"FLEUR transport: {exc}"
             summary.pop("fleur_modes", None)
             summary["calc_date"] = datetime.fromtimestamp(output_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
             uuid = extract_uuid_from_path(output_path, root_path)
+            if current_dir.parent.name == "TRANSPORT":
+                try:
+                    uuid = str(UUID(current_dir.name))
+                except ValueError:
+                    uuid = ""
             summary["uuid"] = uuid
             register_calculation(calculations, summary, current_dir)
             structure_rows.append(summary)
@@ -511,13 +549,21 @@ def scan_calculations(
                 current_dir, filenames, error_dict_fleur
             )
 
+    if calculation_type in ("all", "phonon", "transport") and phonon_path is not None and phonon_path.resolve() != root_path.resolve():
+        for directory, _, names in os.walk(phonon_path):
+            collect_kappa(Path(directory), names)
+            if "qpoints.yaml" in names:
+                phonopy_files.append(Path(directory) / "qpoints.yaml")
+            elif "force_constants.hdf5" in names and "phonopy.yaml" in names:
+                phonopy_files.append(Path(directory) / "force_constants.hdf5")
+    if kappa_files:
+        from .lattice_transport import kappa_summary
+
+        for path in sorted(kappa_files):
+            if path.is_file() and in_period(path):
+                summary_store.append(kappa_summary(path))
+
     if calculation_type in ("all", "phonon"):
-        if phonon_path is not None and phonon_path.resolve() != root_path.resolve():
-            for directory, _, names in os.walk(phonon_path):
-                if "qpoints.yaml" in names:
-                    phonopy_files.append(Path(directory) / "qpoints.yaml")
-                elif "force_constants.hdf5" in names and "phonopy.yaml" in names:
-                    phonopy_files.append(Path(directory) / "force_constants.hdf5")
         from dft_organizer.phonopy_files import structure_candidates
         structures = None
         for path in sorted(set(phonopy_files)):
@@ -634,6 +680,18 @@ def _unconfirmed_scf_row(row: dict) -> bool:
     return row.get("scf_converged") is not True
 
 
+def write_transport_csv(rows, save_dir, time_now):
+    """Keep the complete grids of only the stages included in the CSV."""
+    points = [
+        {**{k: row.get(k) for k in ("uuid", "chemical_formula", "output_path")}, **point}
+        for row in rows for point in row.get("transport_details", [])
+    ]
+    if points:
+        pl.DataFrame(points, infer_schema_length=None).write_csv(
+            save_dir / f"transport_{time_now}.csv"
+        )
+
+
 def save_reports(
     root_path: Path,
     summary_store: list[dict],
@@ -688,13 +746,13 @@ def save_reports(
             # CSV: drop verbose/redundant keys (kept in JSON for audit).
             # cell -> a,b,c,alpha,beta,gamma columns; numbers/symbols ->
             # composition_n_atoms; positions too verbose.
-            _CSV_NESTED = ["pbc", "bandgap", "space_group", "q_point"]
+            _CSV_NESTED = ["pbc", "bandgap", "space_group", "q_point", "crystal_properties"]
             _CSV_DROP_KEYS = {
                 "techs_1_FMIXING", "techs_2", "optgeom", "num_opt_cycles",
                 "MAXCYCLE", "TOLDEE", "TOLLDENS", "TOLLGRID", "SHRINK",
                 "t1", "t5", "k", "H", "smear", "spin", "TOLINTEG",
                 "positions", "cell", "numbers", "symbols", "mpds_id",
-                "final_forces", "final_stress", "details",
+                "final_forces", "final_stress", "details", "transport_details", "crystal_spectra",
             }
             flat_summary = []
             for row in csv_store:
@@ -721,6 +779,8 @@ def save_reports(
                 )
                 df.write_csv(save_dir / f"summary_{time_now}.csv")
                 print(f"Summary CSV saved to: {save_dir / f'summary_{time_now}.csv'}")
+
+    write_transport_csv(csv_store, save_dir, time_now)
 
     if phonon_store:
         # A UUID may be shared by multiple stages; only the output path
@@ -883,7 +943,7 @@ def generate_report_for_uuid(root_dir: Path, uuid: str) -> dict:
 
 def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool = False, calculation_type: str = "all", output_dir: Path | None = None, engine_type: str | None = None, from_date: str | None = None, strict_filter: bool = True, require_scf_conv: bool = False,
                           allow_zero_min_distance: bool = False, phonon_path: Path | None = None,
-                          to_date: str | None = None) -> None:
+                          to_date: str | None = None, seebeck_params: dict | None = None) -> None:
     """
     Scan a calculation tree, print a short summary to stdout
     and save a summary CSV plus error reports.
@@ -917,6 +977,7 @@ def generate_reports_only(root_dir: Path, aiida: bool = False, skip_errors: bool
         calculation_type=calculation_type,
         engine_type=engine_type,
         phonon_path=phonon_path,
+        seebeck_params=seebeck_params,
         from_date=from_date,
         to_date=to_date,
     )

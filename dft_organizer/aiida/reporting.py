@@ -21,7 +21,7 @@ from dft_organizer.aiida.aiida_links_tree import (
 )
 from dft_organizer.aiida.export import determine_calc_type_summary
 from dft_organizer.crystal_parser import parse_phonon_from_output
-from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
+from dft_organizer.crystal_parser.transport import TRANSPORT_FILES, transport_summary
 from dft_organizer.structures import get_space_group_robust, nullify_right_angles
 
 
@@ -53,6 +53,10 @@ def _fetch_fleur_seebeck(calc) -> dict | None:
                     "seebeck_coefficient_uvk": sd.get("seebeck_coefficient_uvk"),
                     "mu_ev": sd.get("mu_ev"),
                     "temperature_k": pd.get("temperature_k"),
+                    "seebeck_source": "aiida",
+                    "seebeck_parameters_source": "workchain",
+                    **{k: pd.get(k) for k in ("carrier_type", "doping_cm3", "dos_integral",
+                                             "N_0K", "spin_polarized")},
                 }
             except Exception:
                 return None
@@ -981,21 +985,7 @@ def _retrieved_file_text(calc, fname: str) -> str | None:
 def _enrich_crystal_extras(
     summary_store: list[dict[str, Any]], crystal_uuids: list[str]
 ) -> None:
-    """Enrich CRYSTAL summaries with phonon frequencies and Seebeck data.
-
-    For ``calc_type == 'phonon'`` rows, parse the MODES block of the
-    retrieved ``OUTPUT`` file (via :func:`parse_phonon_from_output`) and fill
-    ``has_phonons``, ``phonon_freq_min``, ``phonon_freq_max``,
-    ``phonon_n_imag``, ``phonon_modes_count``. For ``calc_type == 'transport'``
-    rows, parse the retrieved ``SEEBECK.DAT`` (via
-    :func:`parse_seebeck_first_line`) and fill ``seebeck_coefficient_uvk``,
-    ``mu_ev``, ``temperature_k``.
-
-    As a fallback, ``scf`` rows whose retrieved repository contains
-    ``SEEBECK.DAT`` are reclassified to ``transport`` (and parsed), matching
-    the file-based detection used by the local-filesystem scan
-    (``crystal_parser/summary.py``).
-    """
+    """Read available CRYSTAL transport tensors with the shared file parser."""
     uuid_to_idx = {
         s["uuid"]: i
         for i, s in enumerate(summary_store)
@@ -1021,7 +1011,7 @@ def _enrich_crystal_extras(
             repo_names = set()
 
         effective_type = calc_type
-        if calc_type == "scf" and "SEEBECK.DAT" in repo_names:
+        if calc_type in ("scf", "properties") and repo_names & TRANSPORT_FILES:
             effective_type = "transport"
             summary["calc_type"] = "transport"
 
@@ -1036,27 +1026,16 @@ def _enrich_crystal_extras(
                 print(f"  Crystal phonon: {phonon_count}/{len(crystal_uuids)}")
 
         elif effective_type == "transport":
-            if "SEEBECK.DAT" not in repo_names:
-                continue
-            try:
-                tmp_dir = Path(tempfile.mkdtemp())
-                try:
-                    dst = tmp_dir / "SEEBECK.DAT"
-                    with (
-                        calc.outputs.retrieved.open("SEEBECK.DAT", "rb") as src,
-                        open(dst, "wb") as out,
-                    ):
-                        shutil.copyfileobj(src, out)
-                    avg_s, _components, temperature, mu = parse_seebeck_first_line(
-                        str(dst)
-                    )
-                    summary["seebeck_coefficient_uvk"] = avg_s * 1e6
-                    summary["mu_ev"] = mu
-                    summary["temperature_k"] = temperature
-                finally:
-                    shutil.rmtree(tmp_dir, ignore_errors=True)
-            except Exception:
-                pass
+            with tempfile.TemporaryDirectory() as directory:
+                for name in sorted(repo_names & TRANSPORT_FILES):
+                    dst = Path(directory) / name
+                    try:
+                        with calc.outputs.retrieved.open(name, "rb") as src, dst.open("wb") as out:
+                            shutil.copyfileobj(src, out)
+                    except Exception as exc:
+                        dst.unlink(missing_ok=True)
+                        summary["transport_error"] = f"{name}: {exc}"
+                summary.update(transport_summary(Path(directory)))
             seebeck_count += 1
             if seebeck_count % 25 == 0:
                 print(f"  Crystal seebeck: {seebeck_count}/{len(crystal_uuids)}")
@@ -1217,6 +1196,7 @@ _SUMMARY_CSV_COLUMNS = [
 # ``symbols`` are represented by ``composition_n_atoms``; ``positions`` is just
 # too verbose. They all remain in the JSON dump for full traceability.
 _CSV_DROP_COLUMNS = [
+    "transport_details",
     "positions",
     "cell",
     "numbers",
@@ -1288,6 +1268,8 @@ def save_aiida_reports(
     else:
         csv_store = list(summary_store)
 
+    from dft_organizer.reporting import write_transport_csv
+    write_transport_csv(csv_store, save_dir, time_now)
     if not csv_store:
         print("No rows passed the strict filter; CSV not written.")
         return
@@ -1471,32 +1453,19 @@ def generate_aiida_reports(
         )
         summary_store = merge_phonon_rows(summary_store, phonons)
 
-    if calc_type and calc_type != "transport" and summary_store:
+    if calc_type and summary_store:
         before = len(summary_store)
         summary_store = [s for s in summary_store if s.get("calc_type") == calc_type]
         print(
             f"Filtering calc_type={calc_type!r}: {before} -> {len(summary_store)} rows"
         )
 
-    if summary_store:
-        empty_transport = [
-            s
-            for s in summary_store
-            if s.get("calc_type") == "transport"
-            and s.get("seebeck_coefficient_uvk") is None
-        ]
-        if empty_transport:
-            print(
-                f"Dropping {len(empty_transport)} transport calcs with empty Seebeck (exit_status=0 but no data)"
-            )
-            summary_store = [
-                s
-                for s in summary_store
-                if not (
-                    s.get("calc_type") == "transport"
-                    and s.get("seebeck_coefficient_uvk") is None
-                )
-            ]
+    summary_store = [
+        row for row in summary_store
+        if row.get("calc_type") != "transport"
+        or row.get("seebeck_coefficient_uvk") is not None
+        or row.get("transport_details")
+    ]
 
     if max_duration and max_duration > 0 and summary_store:
         before = len(summary_store)

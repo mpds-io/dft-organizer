@@ -17,6 +17,7 @@ dependencies = [
     "pg8000",
     "numpy",
     "scipy",
+    "mpmath>=1.3",
     "ase",
     "lxml",
     "spglib>=2.5",

@@ -334,6 +334,11 @@ def parse_fleur_out_xml(filename: Path) -> dict:
         results["exit_message"] = (
             "FLEUR did not finish normally (no endDateAndTime completion marker)"
         )
+    elif (parsed_data.get("fleur_modes") or {}).get("dos") and filename.with_name("Local.1").is_file() and results["scf_converged"] is not False:
+        # A DOS-only stage does not compute a new SCF energy. Its result
+        # remains unconfirmed until the transport reader validates Local.X.
+        results["exit_status"] = None
+        results["exit_message"] = "DOS output awaiting transport validation"
     elif energy is None:
         results["exit_status"] = 1
         results["exit_message"] = "Calculation did not finish: no final energy"
@@ -358,7 +363,7 @@ def parse_fleur_out_xml(filename: Path) -> dict:
     try:
         # ase-fleur applies the embedded relaxation displacements via
         # masci-tools. Without them the reader can return the input geometry.
-        ase_obj = read(BytesIO(xml) if xml else filename, format="fleur-outxml", index=-1)
+        ase_obj = read(BytesIO(xml) if xml else filename, format="fleur-outxml", index=-1, read_eigenvalues=False)
         if results["exit_status"] == 0 and results["fleur_modes"].get("relax"):
             results["ion_converged"] = _relaxation_done(filename.parent)
             if results["ion_converged"]:

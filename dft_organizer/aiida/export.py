@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import shutil
 import re
 from datetime import datetime
@@ -10,6 +11,7 @@ from aiida.orm import load_node, QueryBuilder, CalcJobNode
 from aiida_crystal_dft.io.d12 import D12
 from aiida import load_profile as load_aiida_profile
 
+from dft_organizer.crystal_parser.transport import TRANSPORT_FILES
 from dft_organizer.sevenzip import compress_with_7z, extract_7z
 
 _aiida_loaded = False
@@ -40,11 +42,12 @@ FILES_FOR_TYPE = {
     CalcLabel.ELASTIC: ["ELASTIC.DAT"],
     CalcLabel.STRUCT: ["fort.34", "fort.9"],
     CalcLabel.TRANSPORT: [
-        "SEEBECK.DAT",
-        "SIGMA.DAT",
-        "SIGMAS.DAT",
-        "KAPPA.DAT",
-        "TDF.DAT",
+        *sorted(TRANSPORT_FILES),
+        "Local.1",
+        "Local.2",
+        "inp.xml",
+        "out.xml",
+        "out.error",
         "README.txt",
     ],
 }
@@ -175,11 +178,12 @@ def _determine_calc_type(calc_label: str) -> CalcLabel | None:
 
 def _guess_calc_type_from_files(repo_folder) -> CalcLabel | None:
     names = set(repo_folder.list_object_names())
-    transport_files = {"SEEBECK.DAT", "KAPPA.DAT", "SIGMAS.DAT", "TDF.DAT", "SIGMA.DAT"}
     electron_files = {"BAND.DAT", "DOSS.DAT", "fort.25"}
     struct_files = {"fort.34", "fort.9"}
-    if names & transport_files:
+    if names & TRANSPORT_FILES or "Local.1" in names:
         return CalcLabel.TRANSPORT
+    if "ELASTIC.DAT" in names:
+        return CalcLabel.ELASTIC
     if names & electron_files:
         return CalcLabel.ELECTRON
     if names & struct_files:
@@ -316,6 +320,23 @@ def _copy_file(repo_folder, fname, dst):
     return False
 
 
+def _dos_parameters(calc):
+    """Keep the WorkChain parameters with the DOS, even after offline export."""
+    while calc is not None:
+        if "FleurDOSLocalWorkChain" in (getattr(calc, "process_type", "") or ""):
+            node = getattr(calc.inputs, "seebeck_parameters", None)
+            inputs = node.get_dict() if node is not None else {}
+            output = getattr(calc.outputs, "output_dos_local_wc_para", None)
+            values = output.get_dict() if output is not None else {}
+            params = {k: inputs[k] for k in ("doping_cm3", "carrier_type", "fermi_energy_ev") if k in inputs}
+            if "temperature" in inputs:
+                params["temperature_k"] = inputs["temperature"]
+            params.update({k: values[k] for k in ("temperature_k", "carrier_type", "doping_cm3") if k in values})
+            return params
+        calc = getattr(calc, "caller", None)
+    return {}
+
+
 def get_files(calc_label: str, uuid: str, dst_folder: Path) -> bool:
     """
     Copy relevant files from AiiDA repository to dst_folder/<TYPE>/.
@@ -333,7 +354,16 @@ def get_files(calc_label: str, uuid: str, dst_folder: Path) -> bool:
         return False
 
     type_folder = dst_folder / calc_type.value
+    dos_stage = "Local.1" in repo_folder.list_object_names()
+    if dos_stage:
+        calc_type = CalcLabel.TRANSPORT
+        type_folder = dst_folder / calc_type.value / str(calc.uuid)
     type_folder.mkdir(parents=True, exist_ok=True)
+    if dos_stage:
+        params = _dos_parameters(calc)
+        if params:
+            (type_folder / "seebeck.json").write_text(json.dumps(params, indent=2, allow_nan=False))
+
     copied_any = False
 
     try:
@@ -356,14 +386,16 @@ def get_files(calc_label: str, uuid: str, dst_folder: Path) -> bool:
         with repo_folder.open("OUTPUT", "rb") as src, output_dst.open("wb") as dst:
             shutil.copyfileobj(src, dst)
         copied_any = True
-    elif "_scheduler-stderr.txt" in output_files_in_repo:
+    elif "OUTPUT_prop" in output_files_in_repo:
+        copied_any = _copy_file(repo_folder, "OUTPUT_prop", type_folder / "OUTPUT_prop") or copied_any
+    elif not dos_stage and "_scheduler-stderr.txt" in output_files_in_repo:
         with (
             repo_folder.open("_scheduler-stderr.txt", "rb") as src,
             output_dst.open("wb") as dst,
         ):
             shutil.copyfileobj(src, dst)
         copied_any = True
-    else:
+    elif not dos_stage:
         print(f"Warning: no OUTPUT or _scheduler-stderr.txt in {repo_folder}")
 
     for fname in FILES_FOR_TYPE.get(calc_type, []):
