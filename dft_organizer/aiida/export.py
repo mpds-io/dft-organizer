@@ -12,7 +12,7 @@ from aiida_crystal_dft.io.d12 import D12
 from aiida import load_profile as load_aiida_profile
 
 from dft_organizer.crystal_parser.transport import TRANSPORT_FILES
-from dft_organizer.sevenzip import compress_with_7z, extract_7z
+from dft_organizer.sevenzip import archive_folder_name, compress_with_7z, extract_7z
 
 _aiida_loaded = False
 
@@ -139,8 +139,11 @@ def _resolve_from_provenance(uuid: str) -> tuple:
     return None, None, None
 
 
-def _sanitize(name: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_.-]", "_", name).strip("_")
+def _archive_stem(formula: str, spg: int | None, pearson: str | None) -> str:
+    stem = archive_folder_name(formula)
+    if spg and pearson:
+        return f"{stem}_{spg}_{archive_folder_name(pearson)}"
+    return stem
 
 
 def _url_safe(name: str) -> str:
@@ -305,7 +308,7 @@ def all_systems(
         elif spg:
             key = f"{formula}_{spg}"
         elif formula:
-            key = _sanitize(formula)
+            key = formula
         else:
             key = _extract_base_formula(lbl)
         groups.setdefault(key, []).append((lbl, uuid))
@@ -413,10 +416,9 @@ def generate_readme(
     safe = _url_safe(system_formula)
     if spg and pearson:
         phase_url = f"https://mpds.io/phase/{safe}/{spg}/{pearson}"
-        archive_url = f"https://mpds.io/calculations/{safe}_{spg}_{pearson}.7z"
     else:
         phase_url = f"https://mpds.io/phase/{safe}"
-        archive_url = f"https://mpds.io/calculations/{safe}.7z"
+    archive_url = f"https://mpds.io/calculations/{_archive_stem(system_formula, spg, pearson)}.7z"
 
     lines = [
         "In-house MPDS / PAULING FILE ab initio calculations data",
@@ -473,10 +475,7 @@ def export_system(calcs: list, output_dir: Path, skip_errors: bool = False) -> b
         print("No formula could be determined, skipping")
         return False
 
-    if spg and pearson:
-        dir_name = f"{formula}_{spg}_{pearson}"
-    else:
-        dir_name = _sanitize(formula)
+    dir_name = _archive_stem(formula, spg, pearson)
     archive_name = f"{dir_name}.7z"
 
     work_dir = output_dir / dir_name
