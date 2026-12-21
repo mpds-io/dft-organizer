@@ -74,3 +74,26 @@ def test_esdd_displacement_labels(tmp_path):
     assert all(forces.search(names[run]) for run in runs[:3])
     assert names[runs[3]].casefold().startswith("abacus forces")
     assert re.fullmatch(r"base_scf_fleur_run_1_[a-f0-9]+", names[runs[4]])
+
+
+def test_dos_export_omits_retrieved_readme(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    pytest.importorskip("aiida_crystal_dft")
+    from dft_organizer.aiida import export
+
+    source = tmp_path / "retrieved"
+    source.mkdir()
+    names = ["Local.1", "out.xml", "README.txt"]
+    for name in names:
+        (source / name).write_text(name)
+    repo = SimpleNamespace(list_object_names=lambda: names, open=lambda name, mode: (source / name).open(mode))
+    calc = SimpleNamespace(uuid="run", outputs=SimpleNamespace(retrieved=repo))
+    monkeypatch.setattr(export, "_ensure_aiida", lambda: None)
+    monkeypatch.setattr(export, "load_node", lambda uuid: calc)
+
+    assert export.get_files("TRANSPORT", calc.uuid, tmp_path)
+    folder = tmp_path / "TRANSPORT" / calc.uuid
+    assert (folder / "Local.1").read_text() == "Local.1"
+    assert (folder / "out.xml").is_file()
+    assert not (folder / "README.txt").exists()

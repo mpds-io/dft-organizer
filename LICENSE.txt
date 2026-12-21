@@ -3,6 +3,9 @@ The MIT License
 Copyright (c) 2025, Alina Zhidkovskaya, Tilde Materials Informatics
 Copyright (c) 2025, Evgeny Blokhin, Tilde Materials Informatics
 
+For calculate_seebeck in dft_organizer/fleur_parser/seebeck.py, adapted from mpds-aiida
+Copyright (c) 2020, Andrey Sobolev, Evgeny Blokhin
+
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
 the Software without restriction, including without limitation the rights to

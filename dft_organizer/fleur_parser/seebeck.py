@@ -101,25 +101,6 @@ def file_seebeck(folder, overrides=None):
     )
 
 
-# The MIT License
-# Copyright (c) 2020, Andrey Sobolev, Evgeny Blokhin
-#
-# Permission is hereby granted, free of charge, to any person obtaining a copy of
-# this software and associated documentation files (the "Software"), to deal in
-# the Software without restriction, including without limitation the rights to
-# use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-# the Software, and to permit persons to whom the Software is furnished to do so,
-# subject to the following conditions:
-#
-# The above copyright notice and this permission notice shall be included in all
-# copies or substantial portions of the Software.
-#
-# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-# FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-# COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-# IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-# CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 def calculate_seebeck(
     energy_ev,
     dos,
@@ -130,7 +111,10 @@ def calculate_seebeck(
     carrier_type,
     mu_range=(-10, 10),
 ):
-    """Thermodynamic method from https://arxiv.org/abs/1708.01591."""
+    """Thermodynamic method from https://arxiv.org/abs/1708.01591.
+
+    Adapted from mpds-aiida's mpds_aiida/workflows/fleur_seebeck.py (see LICENSE.txt).
+    """
     mp = context.clone()
     mp.dps = 100
     KB_MPF = mp.mpf(const.Boltzmann / const.electron_volt)

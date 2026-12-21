@@ -48,7 +48,6 @@ FILES_FOR_TYPE = {
         "inp.xml",
         "out.xml",
         "out.error",
-        "README.txt",
     ],
 }
 
