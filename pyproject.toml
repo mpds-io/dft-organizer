@@ -1,6 +1,6 @@
 [project]
 name = "dft-organizer"
-version = "0.3.0"
+version = "0.3.1"
 description = "DFT materials data organizer with error parsing and archiving"
 authors = [
     { name = "Alina Zhidkovskaya", email = "alina@mpds.io" },
@@ -16,7 +16,10 @@ dependencies = [
     "pycrystal",
     "pg8000",
     "numpy",
+    "scipy",
+    "mpmath>=1.3",
     "ase",
+    "lxml",
     "spglib>=2.5",
     "PyYAML",
     "ase-fleur @ git+https://github.com/JuDFTteam/ase-fleur",
@@ -40,6 +43,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+phonopy = ["phonopy>=2.19,<3", "h5py>=3"]
 abacus = [
     "aiida-penteract @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract",
 ]

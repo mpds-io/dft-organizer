@@ -1,0 +1,917 @@
+Phonon: Ti/194
+EXTERNAL
+SCELPHONO
+2 0 0
+0 2 0
+0 0 1
+FREQCALC
+TEMPERAT
+35  5.7125  1000
+DISPERSI
+ENDFREQ
+END
+22 14
+0 0 8 2.0 1.0
+211575.690250   0.000233
+31714.945058   0.001808
+7217.547654   0.009398
+2042.939425   0.038157
+665.128962   0.123748
+238.749423   0.292086
+92.508691   0.412268
+36.403919   0.210905
+0 0 4 2.0 1.0
+232.726246   -0.024920
+71.791210   -0.117465
+11.158535   0.565033
+4.654814   0.562111
+0 0 2 2.0 1.0
+6.803463   -0.230114
+1.120108   0.721032
+0 0 1 2.0 1.0
+0.945046   1.000000
+0 0 1 0.0 1.0
+0.434639   1.000000
+0 0 1 0.0 1.0
+0.131546   1.000000
+0 2 6 6.0 1.0
+1063.147473   0.002469
+251.565071   0.019773
+80.408555   0.090988
+29.768193   0.255599
+11.736831   0.404894
+4.714238   0.236934
+0 2 3 6.0 1.0
+17.796804   -0.027879
+2.427270   0.556729
+0.968234   1.005545
+0 2 1 0.0 1
+0.833044   1.000000
+0 2 1 0.0 1.0
+0.370567   1.000000
+0 3 4 2.0 1.0
+37.713385   0.011514
+10.692931   0.067246
+3.672845   0.214842
+1.358859   0.388909
+0 3 1 0.0 1.0
+0.863675   1.000000
+0 3 1 0.0 1.0
+0.331838   1.000000
+0 4 1 0.0 1.0
+0.562000   1.000000
+99 0
+END
+DFT
+PBE0
+SPIN
+XLGRID
+TOLLDENS
+8
+TOLLGRID
+16
+END
+SHRINK
+16 48
+SMEAR
+0.2
+TOLDEE
+9
+FMIXING
+90
+BIPOSIZE
+256000000
+EXCHSIZE
+256000000
+MAXCYCLE
+150
+TOLINTEG
+8  8  8  8  30
+DIISALLK
+PPAN
+END
+ PROCESS            1  OF           24  WORKING
+ PROCESS           11  OF           24  WORKING
+ PROCESS           14  OF           24  WORKING
+ PROCESS           16  OF           24  WORKING
+ PROCESS           20  OF           24  WORKING
+ PROCESS           21  OF           24  WORKING
+ PROCESS           22  OF           24  WORKING
+ PROCESS           23  OF           24  WORKING
+ PROCESS            0  OF           24  WORKING
+ PROCESS            3  OF           24  WORKING
+ PROCESS            4  OF           24  WORKING
+ PROCESS            5  OF           24  WORKING
+ PROCESS            6  OF           24  WORKING
+ PROCESS            7  OF           24  WORKING
+ PROCESS            8  OF           24  WORKING
+ PROCESS            9  OF           24  WORKING
+ PROCESS           10  OF           24  WORKING
+ PROCESS           12  OF           24  WORKING
+ PROCESS           13  OF           24  WORKING
+ PROCESS           15  OF           24  WORKING
+ PROCESS           17  OF           24  WORKING
+ PROCESS           18  OF           24  WORKING
+ PROCESS           19  OF           24  WORKING
+ PROCESS            2  OF           24  WORKING
+
+         
+ *******************************************************************************
+ *                                                                             *
+ *                               CRYSTAL23                                     *
+ *                      public : 1.0.1 - October 2022                          *
+ *                       HTTP://WWW.CRYSTAL.UNITO.IT                           *
+ *                                                                             *
+ *                              MAIN AUTHORS                                   *
+ *                                                                             *
+ *  R. DOVESI(1,11), V.R. SAUNDERS(2), C. ROETTI(1,11), R. ORLANDO(1,11),      *
+ *  C.M. ZICOVICH-WILSON(1,3), F. PASCALE(4), B. CIVALLERI(1,11),              *
+ *  K. DOLL(5), N.M. HARRISON(6), I.J. BUSH(7), Ph. D'ARCO(8),                 *
+ *  M. LLUNELL(9), M. CAUSA'(10), Y. NOEL(8), L. MASCHIO(1,11), A. ERBA(1,11)  *
+ *  M. RE'RAT(14), S. CASASSA(1,11), B.G. SEARLE(2), J.K. DESMARAIS(1)         *
+ *                                                                             *
+ *        CONTRIBUTIONS TO THE CODE HAVE ALSO BEEN GIVEN BY                    *
+ *                                                                             *
+ *  M. FERRABONE(1,11), M. DE LA PIERRE(1,11), M. FERRERO(1,11),               *
+ *  J. BAIMA(1,11), E. ALBANESE(1,11), M.F. PEINTINGER(12), R. BAST(13),       *
+ *  B. KIRTMAN(15), V. LACIVITA(1,11), R. DEMICHELIS(1,16)                     *
+ *  G. BRANDEBURG(17), S. SALUSTRO(1,11), G. SANSONE(1,11)                     *
+ *  M.T. RUGGIERO(18), L.E. DAGA(1), L. DONA'(1), A. COSSARD(1)                *
+ *                                                                             *
+ * (1) THEORETICAL CHEMISTRY GROUP - UNIVERSITA' DI TORINO - TORINO (ITALY)    *
+ * (2) SCIENTIFIC COMPUTING DEPARTMENT - STFC DARESBURY (UK)                   *
+ * (3) UNIVERSIDAD AUTONOMA DEL ESTADO DE MORELOS - CUERNAVACA (MEXICO)        *
+ * (4) UNIVERSITE' DE LORRAINE - NANCY (FRANCE)                                *
+ * (5) UNIVERSITAET STUTTGART- STUTTGART (GERMANY)                             *
+ * (6) IMPERIAL COLLEGE - LONDON (UK)                                          *
+ * (7) SCIENTIFIC COMPUTING DEPARTMENT - STFC RAL (UK)                         *
+ * (8) UPMC - SORBONNE UNIVERSITES - PARIS (FRANCE)                            *
+ * (9) UNIVERSIDAD DE BARCELONA - BARCELONA (SPAIN)                            *
+ *(10) UNIVERSITA' DI NAPOLI "FEDERICO II" - NAPOLI (ITALY)                    *
+ *(11) NIS - NANOSTRUCTURED INTERFACES AND SURFACES - TORINO (ITALY)           *
+ *(12) MPI FUER CHEMISCHE ENERGIEKONVERSION - MUELHEIM AN DER RUHR (GERMANY)   *
+ *(13) UNIVERSITY OF TROMSO - TROMSO (NORWAY)                                  *
+ *(14) UNIVERSITE' DE PAU ET DES PAYS DE L'ADOUR - PAU (FRANCE)                *
+ *(15) UNIVERSITY OF CALIFORNIA SANTA BARBARA - SANTA BARBARA (USA)            *
+ *(16) CURTIN UNIVERSITY - PERTH (AUSTRALIA)                                   *
+ *(17) UNIVERSITY COLLEGE LONDON - LONDON (UK)                                 *
+ *(18) UNIVERSITY OF VERMONT - BURLINGTON (USA)                                *
+ *                                                                             *
+ *******************************************************************************
+ EEEEEEEEEE STARTING  DATE 17 11 2026 TIME 17:08:59.9
+ Phonon: Ti/194                                                                  
+ filename=fort.34                        0           0
+
+ GEOMETRY INPUT FROM EXTERNAL FILE (FORTRAN UNIT 34)
+ 3D - CRYSTAL 
+
+ *******************************************************************************
+ LATTICE PARAMETERS  (ANGSTROMS AND DEGREES) - PRIMITIVE CELL
+       A          B          C        ALPHA      BETA     GAMMA        VOLUME
+    2.95080    2.95080    4.68550    90.00000  90.00000 120.00000     35.331829
+ INFORMATION **** CHKGRP **** REORDERING INVERSION OP - ORIGINAL LBL =          17
+
+ NUMBER OF IRREDUCIBLE ATOMS IN THE CELL:    1
+
+ CARTESIAN COORDINATES (ANGSTROM) - IRREDUCIBLE ATOMS AND SYMMETRY RELATED
+
+ AT.IRR.  AT  AT.N.          X                   Y                   Z
+     1     1    22    5.460076835000E-17  1.703645174000E+00  1.171375000000E+00
+     1     2    22   -8.600031797812E-11 -1.703645174000E+00 -1.171375000000E+00
+ NUMBER OF SYMMETRY OPERATORS         :   24
+ *******************************************************************************
+ LATTICE PARAMETERS (ANGSTROMS AND DEGREES) - BOHR = 0.5291772083 ANGSTROM
+ PRIMITIVE CELL - CENTRING CODE 1/0 VOLUME=    35.331829 - DENSITY  4.502 g/cm^3
+         A              B              C           ALPHA      BETA       GAMMA 
+     2.95080000     2.95080000     4.68550000    90.000000  90.000000 120.000000
+ *******************************************************************************
+ ATOMS IN THE ASYMMETRIC UNIT    1 - ATOMS IN THE UNIT CELL:    2
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T  22 TI    3.333333333333E-01 -3.333333333333E-01  2.500000000000E-01
+      2 F  22 TI   -3.333333333625E-01  3.333333333333E-01 -2.500000000000E-01
+
+ T = ATOM BELONGING TO THE ASYMMETRIC UNIT
+ *******************************************************************************
+ * GEOMETRY EDITING - INPUT COORDINATES ARE GIVEN IN ANGSTROM         
+ *******************************************************************************
+
+ GEOMETRY NOW FULLY CONSISTENT WITH THE GROUP
+
+ REMOVAL OF SYMMOPS WITH FINITE TRANSLATIONAL COMPONENTS
+ HAS REDUCED THEIR NUMBER FROM 24 TO 12
+
+ GCALCO - MAX INDICES DIRECT LATTICE VECTOR    18    18     9
+ NO.OF VECTORS CREATED 6999 STARS  372 RMAX    38.85276 BOHR
+
+ *******************************************************************************
+ * SUPERCELL OPTION
+ *******************************************************************************
+
+
+        EXPANSION MATRIX OF PRIMITIVE CELL
+ E1     2.000     0.000     0.000
+ E2     0.000     2.000     0.000
+ E3     0.000     0.000     1.000
+
+ NUMBER OF ATOMS PER SUPERCELL     8
+
+        DIRECT LATTICE VECTORS COMPONENTS (ANGSTROM)
+ B1     5.902     0.000     0.000
+ B2    -2.951     5.111     0.000
+ B3     0.000     0.000     4.686
+
+ LATTICE PARAMETERS  (ANGSTROM AND DEGREES)
+       A          B          C         ALPHA     BETA     GAMMA        VOLUME
+    5.90160    5.90160    4.68550    90.00000  90.00000 120.00000    141.327317
+
+
+ **** ATOMS BELONGING TO THE SUPERCELL
+ LABEL AT.NO.      COORDINATES (ANGSTROM AND FRACTIONAL)
+     1    22    -0.0000     1.7036     1.1714     0.1667     0.3333     0.2500
+     2    22     1.4754    -0.8518     1.1714     0.1667    -0.1667     0.2500
+     3    22    -2.9508     1.7036     1.1714    -0.3333     0.3333     0.2500
+     4    22    -1.4754    -0.8518     1.1714    -0.3333    -0.1667     0.2500
+     5    22    -0.0000    -1.7036    -1.1714    -0.1667    -0.3333    -0.2500
+     6    22    -1.4754     0.8518    -1.1714    -0.1667     0.1667    -0.2500
+     7    22     2.9508    -1.7036    -1.1714     0.3333    -0.3333    -0.2500
+     8    22     1.4754     0.8518    -1.1714     0.3333     0.1667    -0.2500
+
+ **************************** SUPERCELL GENERATED ****************************
+
+ **** ATOMS IN THE SUPERCELL REORDERED FOR PHONON CALCULATION
+      ATOMS IN THE SMALL CELL ON TOP
+
+ LABEL AT.NO.      COORDINATES (ANGSTROM)
+     1    22    -0.0000     1.7036     1.1714
+     2    22    -0.0000    -1.7036    -1.1714
+     3    22    -2.9508     1.7036     1.1714
+     4    22    -1.4754    -0.8518     1.1714
+     5    22     1.4754    -0.8518     1.1714
+     6    22    -1.4754     0.8518    -1.1714
+     7    22     2.9508    -1.7036    -1.1714
+     8    22     1.4754     0.8518    -1.1714
+
+ FRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQFRQ
+
+                       FREQUENCY CALCULATION
+
+ TEMPERATURE FOR THERMO ANALYSIS    5.71 KELVIN - 1000.00 KELVIN (POINTS 35)
+ INFORMATION **** INPFREQ **** PHONON DISPERSION CALCULATION
+ INFORMATION **** INPFREQ **** NEW DEFAULT - IMPOSING ECKART CONDITIONS TO THE HESSIAN
+
+ GCALCO - MAX INDICES DIRECT LATTICE VECTOR    14    14    16
+ NO.OF VECTORS CREATED 6999 STARS  388 RMAX   116.90707 BOHR
+
+ GEOMETRY FOR WAVE FUNCTION - DIMENSIONALITY OF THE SYSTEM    3
+ (NON PERIODIC DIRECTION: LATTICE PARAMETER FORMALLY SET TO 500)
+ *******************************************************************************
+ LATTICE PARAMETERS (ANGSTROMS AND DEGREES) - BOHR = 0.5291772083 ANGSTROM
+ PRIMITIVE CELL - CENTRING CODE 1/1 VOLUME=   141.327317 - DENSITY  4.502 g/cm^3
+         A              B              C           ALPHA      BETA       GAMMA 
+     5.90160000     5.90160000     4.68550000    90.000000  90.000000 120.000000
+ *******************************************************************************
+ ATOMS IN THE ASYMMETRIC UNIT    2 - ATOMS IN THE UNIT CELL:    8
+     ATOM                 X/A                 Y/B                 Z/C    
+ *******************************************************************************
+      1 T  22 TI    1.666666666667E-01  3.333333333333E-01  2.500000000000E-01
+      2 F  22 TI   -1.666666666812E-01 -3.333333333333E-01 -2.500000000000E-01
+      3 T  22 TI   -3.333333333333E-01  3.333333333333E-01  2.500000000000E-01
+      4 F  22 TI   -3.333333333333E-01 -1.666666666667E-01  2.500000000000E-01
+      5 F  22 TI    1.666666666667E-01 -1.666666666667E-01  2.500000000000E-01
+      6 F  22 TI   -1.666666666812E-01  1.666666666667E-01 -2.500000000000E-01
+      7 F  22 TI    3.333333333188E-01 -3.333333333333E-01 -2.500000000000E-01
+      8 F  22 TI    3.333333333188E-01  1.666666666667E-01 -2.500000000000E-01
+
+ T = ATOM BELONGING TO THE ASYMMETRIC UNIT
+
+ ****   12 SYMMOPS - TRANSLATORS IN FRACTIONAL UNITS
+ **** MATRICES AND TRANSLATORS IN THE CRYSTALLOGRAPHIC REFERENCE FRAME
+   V INV                    ROTATION MATRICES                   TRANSLATORS
+   1   1  1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+   2   3 -1.00  1.00  0.00 -1.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+   3   2  0.00 -1.00  0.00  1.00 -1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+   4   4 -1.00  0.00  0.00 -1.00  1.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+   5   5  0.00  1.00  0.00  1.00 -0.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+   6   6  1.00 -1.00  0.00  0.00 -1.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+   7   7 -1.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+   8   9  1.00 -1.00  0.00  1.00 -0.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+   9   8 -0.00  1.00  0.00 -1.00  1.00  0.00  0.00  0.00 -1.00  0.00  0.00  0.00
+  10  10  1.00 -0.00  0.00  1.00 -1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+  11  11 -0.00 -1.00  0.00 -1.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+  12  12 -1.00  1.00  0.00  0.00  1.00  0.00  0.00  0.00  1.00  0.00  0.00  0.00
+
+ DIRECT LATTICE VECTORS CARTESIAN COMPONENTS (ANGSTROM)
+          X                    Y                    Z
+   0.590160000000E+01   0.000000000000E+00   0.000000000000E+00
+  -0.295080000000E+01   0.511093552200E+01   0.000000000000E+00
+   0.000000000000E+00   0.000000000000E+00   0.468550000000E+01
+
+
+ CARTESIAN COORDINATES - PRIMITIVE CELL
+ *******************************************************************************
+ *      ATOM          X(ANGSTROM)         Y(ANGSTROM)         Z(ANGSTROM)
+ *******************************************************************************
+    1    22 TI   -1.092015367021E-16  1.703645174000E+00  1.171375000000E+00
+    2    22 TI   -8.599977183109E-11 -1.703645174000E+00 -1.171375000000E+00
+    3    22 TI   -2.950800000000E+00  1.703645174000E+00  1.171375000000E+00
+    4    22 TI   -1.475400000000E+00 -8.518225870000E-01  1.171375000000E+00
+    5    22 TI    1.475400000000E+00 -8.518225870000E-01  1.171375000000E+00
+    6    22 TI   -1.475400000086E+00  8.518225870000E-01 -1.171375000000E+00
+    7    22 TI    2.950799999914E+00 -1.703645174000E+00 -1.171375000000E+00
+    8    22 TI    1.475399999914E+00  8.518225870000E-01 -1.171375000000E+00
+
+ *******************************************************************************
+ LOCAL ATOMIC FUNCTIONS BASIS SET
+ *******************************************************************************
+   ATOM   X(AU)   Y(AU)   Z(AU)  N. TYPE  EXPONENT  S COEF   P COEF   D/F/G COEF
+ *******************************************************************************
+   1 TI  -0.000   3.219   2.214
+                                  1 S  
+                                         2.116E+05 2.330E-04 0.000E+00 0.000E+00
+                                         3.171E+04 1.808E-03 0.000E+00 0.000E+00
+                                         7.218E+03 9.398E-03 0.000E+00 0.000E+00
+                                         2.043E+03 3.816E-02 0.000E+00 0.000E+00
+                                         6.651E+02 1.237E-01 0.000E+00 0.000E+00
+                                         2.387E+02 2.921E-01 0.000E+00 0.000E+00
+                                         9.251E+01 4.123E-01 0.000E+00 0.000E+00
+                                         3.640E+01 2.109E-01 0.000E+00 0.000E+00
+                                  2 S  
+                                         2.327E+02-2.492E-02 0.000E+00 0.000E+00
+                                         7.179E+01-1.175E-01 0.000E+00 0.000E+00
+                                         1.116E+01 5.650E-01 0.000E+00 0.000E+00
+                                         4.655E+00 5.621E-01 0.000E+00 0.000E+00
+                                  3 S  
+                                         6.803E+00-2.301E-01 0.000E+00 0.000E+00
+                                         1.120E+00 7.210E-01 0.000E+00 0.000E+00
+                                  4 S  
+                                         9.450E-01 1.000E+00 0.000E+00 0.000E+00
+                                  5 S  
+                                         4.346E-01 1.000E+00 0.000E+00 0.000E+00
+                                  6 S  
+                                         1.315E-01 1.000E+00 0.000E+00 0.000E+00
+                           7-     9 P  
+                                         1.063E+03 0.000E+00 2.469E-03 0.000E+00
+                                         2.516E+02 0.000E+00 1.977E-02 0.000E+00
+                                         8.041E+01 0.000E+00 9.099E-02 0.000E+00
+                                         2.977E+01 0.000E+00 2.556E-01 0.000E+00
+                                         1.174E+01 0.000E+00 4.049E-01 0.000E+00
+                                         4.714E+00 0.000E+00 2.369E-01 0.000E+00
+                          10-    12 P  
+                                         1.780E+01 0.000E+00-2.788E-02 0.000E+00
+                                         2.427E+00 0.000E+00 5.567E-01 0.000E+00
+                                         9.682E-01 0.000E+00 1.006E+00 0.000E+00
+                          13-    15 P  
+                                         8.330E-01 0.000E+00 1.000E+00 0.000E+00
+                          16-    18 P  
+                                         3.706E-01 0.000E+00 1.000E+00 0.000E+00
+                          19-    23 D  
+                                         3.771E+01 0.000E+00 0.000E+00 1.151E-02
+                                         1.069E+01 0.000E+00 0.000E+00 6.725E-02
+                                         3.673E+00 0.000E+00 0.000E+00 2.148E-01
+                                         1.359E+00 0.000E+00 0.000E+00 3.889E-01
+                          24-    28 D  
+                                         8.637E-01 0.000E+00 0.000E+00 1.000E+00
+                          29-    33 D  
+                                         3.318E-01 0.000E+00 0.000E+00 1.000E+00
+                          34-    40 F  
+                                         5.620E-01 0.000E+00 0.000E+00 1.000E+00
+   2 TI  -0.000  -3.219  -2.214
+   3 TI  -5.576   3.219   2.214
+   4 TI  -2.788  -1.610   2.214
+   5 TI   2.788  -1.610   2.214
+   6 TI  -2.788   1.610  -2.214
+   7 TI   5.576  -3.219  -2.214
+   8 TI   2.788   1.610  -2.214
+ INFORMATION **** SET_MPP **** PCRYSTAL CALCULATION
+ INFORMATION **** READM2 **** NEW DEFAULT: FOCK/KS MATRIX MIXING SET TO 30 %
+ INFORMATION **** READM2 **** NEW DEFAULT: FULL DIRECT SCF MODE
+ INFORMATION **** READM2 **** NEW DEFAULT: COULOMB BIPOLAR BUFFER SET TO 32 Mb
+ INFORMATION **** READM2 **** NEW DEFAULT: EXCHANGE BIPOLAR BUFFER SET TO 32 Mb
+
+ *******************************************************************************
+ NEW DEFAULT: DFT INTEGRATION GRID INCREASED TO XLGRID
+ NEW DEFAULT: DIIS ACCELERATOR ACTIVE
+ USE KEYWORD NODIIS TO TURN IT OFF
+ *******************************************************************************
+
+ INFORMATION **** SMEAR **** FERMI SMEARING ACTIVE
+ FERMI SMEARING - TEMPERATURE SMEARING OF FERMI SURFACE  0.2000E+00
+ INFORMATION **** TOLDEE **** SCF TOL ON TOTAL ENERGY SET TO           9
+ INFORMATION **** BIPOSIZE **** COULOMB BIPOLAR BUFFER SET TO   256000000
+ INFORMATION **** EXCHSIZE **** EXCHANGE BIPOLAR BUFFER SIZE SET TO   256000000
+ INFORMATION **** MAXCYCLE **** MAX NUMBER OF SCF CYCLES SET TO         150
+ INFORMATION **** TOLINTEG **** COULOMB AND EXCHANGE SERIES TOLERANCES MODIFIED
+ INFORMATION **** DIISALLK **** DIIS FOR SCF ACTIVE
+ INFORMATION **** DIISALLK **** LEVEL SHIFTER DISABLED
+ INFORMATION **** READM2 ****  FREQCALC - MULLIKEN POPULATION ANALYSIS NOT PERFORMED
+ WARNING **** READM2 **** PROBABLE LOSS IN FREQCALC ACCURACY; SCF TOL LT          10
+ *******************************************************************************
+ N. OF ATOMS PER CELL         8  COULOMB OVERLAP TOL         (T1) 10**   -8
+ NUMBER OF SHELLS           112  COULOMB PENETRATION TOL     (T2) 10**   -8
+ NUMBER OF AO               320  EXCHANGE OVERLAP TOL        (T3) 10**   -8
+ N. OF ELECTRONS PER CELL   176  EXCHANGE PSEUDO OVP (F(G))  (T4) 10**   -8
+ CORE ELECTRONS PER CELL    144  EXCHANGE PSEUDO OVP (P(G))  (T5) 10**  -30
+ N. OF SYMMETRY OPERATORS    12  POLE ORDER IN MONO ZONE                  4
+ *******************************************************************************
+ TYPE OF CALCULATION :  UNRESTRICTED OPEN SHELL
+ KOHN-SHAM HAMILTONIAN
+
+ (EXCHANGE)[CORRELATION] FUNCTIONAL:(PERDEW-BURKE-ERNZERHOF)[PERDEW-BURKE-ERNZERHOF]
+
+
+ HYBRID EXCHANGE - PERCENTAGE OF FOCK EXCHANGE    25.0000
+
+ SPIN POLARIZED DFT SELECTED
+
+ CAPPA:IS1 16;IS2 16;IS3 16; K PTS MONK NET 417; SYMMOPS:K SPACE  12;G SPACE  12
+
+ *******************************************************************************
+ MAX NUMBER OF SCF CYCLES     150  CONVERGENCE ON DELTAP        10**-19
+ WEIGHT OF F(I) IN F(I+1)      90% CONVERGENCE ON ENERGY        10**- 9
+ SHRINK. FACT.(MONKH.)   16 16 16  NUMBER OF K POINTS IN THE IBZ    417
+ SHRINKING FACTOR(GILAT NET)   48  NUMBER OF K POINTS(GILAT NET)   9841
+ *******************************************************************************
+ *** K POINTS COORDINATES (OBLIQUE COORDINATES IN UNITS OF IS = 16)
+   1-R(  0  0  0)   2-C(  1  0  0)   3-C(  2  0  0)   4-C(  3  0  0)
+   5-C(  4  0  0)   6-C(  5  0  0)   7-C(  6  0  0)   8-C(  7  0  0)
+   9-R(  8  0  0)  10-C(  1  1  0)  11-C(  2  1  0)  12-C(  3  1  0)
+  13-C(  4  1  0)  14-C(  5  1  0)  15-C(  6  1  0)  16-C(  7  1  0)
+  17-C(  2  2  0)  18-C(  3  2  0)  19-C(  4  2  0)  20-C(  5  2  0)
+  21-C(  6  2  0)  22-C(  7  2  0)  23-C(  3  3  0)  24-C(  4  3  0)
+  25-C(  5  3  0)  26-C(  6  3  0)  27-C(  4  4  0)  28-C(  5  4  0)
+  29-C(  6  4  0)  30-C(  5  5  0)  31-C(  0  0  1)  32-C(  1  0  1)
+  33-C(  2  0  1)  34-C(  3  0  1)  35-C(  4  0  1)  36-C(  5  0  1)
+  37-C(  6  0  1)  38-C(  7  0  1)  39-C(  8  0  1)  40-C(  9  0  1)
+  41-C( 10  0  1)  42-C( 11  0  1)  43-C( 12  0  1)  44-C( 13  0  1)
+  45-C( 14  0  1)  46-C( 15  0  1)  47-C(  1  1  1)  48-C(  2  1  1)
+  49-C(  3  1  1)  50-C(  4  1  1)  51-C(  5  1  1)  52-C(  6  1  1)
+  53-C(  7  1  1)  54-C(  8  1  1)  55-C(  9  1  1)  56-C( 10  1  1)
+  57-C( 11  1  1)  58-C( 12  1  1)  59-C( 13  1  1)  60-C(  2  2  1)
+  61-C(  3  2  1)  62-C(  4  2  1)  63-C(  5  2  1)  64-C(  6  2  1)
+  65-C(  7  2  1)  66-C(  8  2  1)  67-C(  9  2  1)  68-C( 10  2  1)
+  69-C( 11  2  1)  70-C(  3  3  1)  71-C(  4  3  1)  72-C(  5  3  1)
+  73-C(  6  3  1)  74-C(  7  3  1)  75-C(  8  3  1)  76-C(  9  3  1)
+  77-C(  4  4  1)  78-C(  5  4  1)  79-C(  6  4  1)  80-C(  7  4  1)
+  81-C(  5  5  1)  82-C(  0  0  2)  83-C(  1  0  2)  84-C(  2  0  2)
+  85-C(  3  0  2)  86-C(  4  0  2)  87-C(  5  0  2)  88-C(  6  0  2)
+  89-C(  7  0  2)  90-C(  8  0  2)  91-C(  9  0  2)  92-C( 10  0  2)
+  93-C( 11  0  2)  94-C( 12  0  2)  95-C( 13  0  2)  96-C( 14  0  2)
+  97-C( 15  0  2)  98-C(  1  1  2)  99-C(  2  1  2) 100-C(  3  1  2)
+ 101-C(  4  1  2) 102-C(  5  1  2) 103-C(  6  1  2) 104-C(  7  1  2)
+ 105-C(  8  1  2) 106-C(  9  1  2) 107-C( 10  1  2) 108-C( 11  1  2)
+ 109-C( 12  1  2) 110-C( 13  1  2) 111-C(  2  2  2) 112-C(  3  2  2)
+ 113-C(  4  2  2) 114-C(  5  2  2) 115-C(  6  2  2) 116-C(  7  2  2)
+ 117-C(  8  2  2) 118-C(  9  2  2) 119-C( 10  2  2) 120-C( 11  2  2)
+ 121-C(  3  3  2) 122-C(  4  3  2) 123-C(  5  3  2) 124-C(  6  3  2)
+ 125-C(  7  3  2) 126-C(  8  3  2) 127-C(  9  3  2) 128-C(  4  4  2)
+ 129-C(  5  4  2) 130-C(  6  4  2) 131-C(  7  4  2) 132-C(  5  5  2)
+ 133-C(  0  0  3) 134-C(  1  0  3) 135-C(  2  0  3) 136-C(  3  0  3)
+ 137-C(  4  0  3) 138-C(  5  0  3) 139-C(  6  0  3) 140-C(  7  0  3)
+ 141-C(  8  0  3) 142-C(  9  0  3) 143-C( 10  0  3) 144-C( 11  0  3)
+ 145-C( 12  0  3) 146-C( 13  0  3) 147-C( 14  0  3) 148-C( 15  0  3)
+ 149-C(  1  1  3) 150-C(  2  1  3) 151-C(  3  1  3) 152-C(  4  1  3)
+ 153-C(  5  1  3) 154-C(  6  1  3) 155-C(  7  1  3) 156-C(  8  1  3)
+ 157-C(  9  1  3) 158-C( 10  1  3) 159-C( 11  1  3) 160-C( 12  1  3)
+ 161-C( 13  1  3) 162-C(  2  2  3) 163-C(  3  2  3) 164-C(  4  2  3)
+ 165-C(  5  2  3) 166-C(  6  2  3) 167-C(  7  2  3) 168-C(  8  2  3)
+ 169-C(  9  2  3) 170-C( 10  2  3) 171-C( 11  2  3) 172-C(  3  3  3)
+ 173-C(  4  3  3) 174-C(  5  3  3) 175-C(  6  3  3) 176-C(  7  3  3)
+ 177-C(  8  3  3) 178-C(  9  3  3) 179-C(  4  4  3) 180-C(  5  4  3)
+ 181-C(  6  4  3) 182-C(  7  4  3) 183-C(  5  5  3) 184-C(  0  0  4)
+ 185-C(  1  0  4) 186-C(  2  0  4) 187-C(  3  0  4) 188-C(  4  0  4)
+ 189-C(  5  0  4) 190-C(  6  0  4) 191-C(  7  0  4) 192-C(  8  0  4)
+ 193-C(  9  0  4) 194-C( 10  0  4) 195-C( 11  0  4) 196-C( 12  0  4)
+ 197-C( 13  0  4) 198-C( 14  0  4) 199-C( 15  0  4) 200-C(  1  1  4)
+ 201-C(  2  1  4) 202-C(  3  1  4) 203-C(  4  1  4) 204-C(  5  1  4)
+ 205-C(  6  1  4) 206-C(  7  1  4) 207-C(  8  1  4) 208-C(  9  1  4)
+ 209-C( 10  1  4) 210-C( 11  1  4) 211-C( 12  1  4) 212-C( 13  1  4)
+ 213-C(  2  2  4) 214-C(  3  2  4) 215-C(  4  2  4) 216-C(  5  2  4)
+ 217-C(  6  2  4) 218-C(  7  2  4) 219-C(  8  2  4) 220-C(  9  2  4)
+ 221-C( 10  2  4) 222-C( 11  2  4) 223-C(  3  3  4) 224-C(  4  3  4)
+ 225-C(  5  3  4) 226-C(  6  3  4) 227-C(  7  3  4) 228-C(  8  3  4)
+ 229-C(  9  3  4) 230-C(  4  4  4) 231-C(  5  4  4) 232-C(  6  4  4)
+ 233-C(  7  4  4) 234-C(  5  5  4) 235-C(  0  0  5) 236-C(  1  0  5)
+ 237-C(  2  0  5) 238-C(  3  0  5) 239-C(  4  0  5) 240-C(  5  0  5)
+ 241-C(  6  0  5) 242-C(  7  0  5) 243-C(  8  0  5) 244-C(  9  0  5)
+ 245-C( 10  0  5) 246-C( 11  0  5) 247-C( 12  0  5) 248-C( 13  0  5)
+ 249-C( 14  0  5) 250-C( 15  0  5) 251-C(  1  1  5) 252-C(  2  1  5)
+ 253-C(  3  1  5) 254-C(  4  1  5) 255-C(  5  1  5) 256-C(  6  1  5)
+ 257-C(  7  1  5) 258-C(  8  1  5) 259-C(  9  1  5) 260-C( 10  1  5)
+ 261-C( 11  1  5) 262-C( 12  1  5) 263-C( 13  1  5) 264-C(  2  2  5)
+ 265-C(  3  2  5) 266-C(  4  2  5) 267-C(  5  2  5) 268-C(  6  2  5)
+ 269-C(  7  2  5) 270-C(  8  2  5) 271-C(  9  2  5) 272-C( 10  2  5)
+ 273-C( 11  2  5) 274-C(  3  3  5) 275-C(  4  3  5) 276-C(  5  3  5)
+ 277-C(  6  3  5) 278-C(  7  3  5) 279-C(  8  3  5) 280-C(  9  3  5)
+ 281-C(  4  4  5) 282-C(  5  4  5) 283-C(  6  4  5) 284-C(  7  4  5)
+ 285-C(  5  5  5) 286-C(  0  0  6) 287-C(  1  0  6) 288-C(  2  0  6)
+ 289-C(  3  0  6) 290-C(  4  0  6) 291-C(  5  0  6) 292-C(  6  0  6)
+ 293-C(  7  0  6) 294-C(  8  0  6) 295-C(  9  0  6) 296-C( 10  0  6)
+ 297-C( 11  0  6) 298-C( 12  0  6) 299-C( 13  0  6) 300-C( 14  0  6)
+ 301-C( 15  0  6) 302-C(  1  1  6) 303-C(  2  1  6) 304-C(  3  1  6)
+ 305-C(  4  1  6) 306-C(  5  1  6) 307-C(  6  1  6) 308-C(  7  1  6)
+ 309-C(  8  1  6) 310-C(  9  1  6) 311-C( 10  1  6) 312-C( 11  1  6)
+ 313-C( 12  1  6) 314-C( 13  1  6) 315-C(  2  2  6) 316-C(  3  2  6)
+ 317-C(  4  2  6) 318-C(  5  2  6) 319-C(  6  2  6) 320-C(  7  2  6)
+ 321-C(  8  2  6) 322-C(  9  2  6) 323-C( 10  2  6) 324-C( 11  2  6)
+ 325-C(  3  3  6) 326-C(  4  3  6) 327-C(  5  3  6) 328-C(  6  3  6)
+ 329-C(  7  3  6) 330-C(  8  3  6) 331-C(  9  3  6) 332-C(  4  4  6)
+ 333-C(  5  4  6) 334-C(  6  4  6) 335-C(  7  4  6) 336-C(  5  5  6)
+ 337-C(  0  0  7) 338-C(  1  0  7) 339-C(  2  0  7) 340-C(  3  0  7)
+ 341-C(  4  0  7) 342-C(  5  0  7) 343-C(  6  0  7) 344-C(  7  0  7)
+ 345-C(  8  0  7) 346-C(  9  0  7) 347-C( 10  0  7) 348-C( 11  0  7)
+ 349-C( 12  0  7) 350-C( 13  0  7) 351-C( 14  0  7) 352-C( 15  0  7)
+ 353-C(  1  1  7) 354-C(  2  1  7) 355-C(  3  1  7) 356-C(  4  1  7)
+ 357-C(  5  1  7) 358-C(  6  1  7) 359-C(  7  1  7) 360-C(  8  1  7)
+ 361-C(  9  1  7) 362-C( 10  1  7) 363-C( 11  1  7) 364-C( 12  1  7)
+ 365-C( 13  1  7) 366-C(  2  2  7) 367-C(  3  2  7) 368-C(  4  2  7)
+ 369-C(  5  2  7) 370-C(  6  2  7) 371-C(  7  2  7) 372-C(  8  2  7)
+ 373-C(  9  2  7) 374-C( 10  2  7) 375-C( 11  2  7) 376-C(  3  3  7)
+ 377-C(  4  3  7) 378-C(  5  3  7) 379-C(  6  3  7) 380-C(  7  3  7)
+ 381-C(  8  3  7) 382-C(  9  3  7) 383-C(  4  4  7) 384-C(  5  4  7)
+ 385-C(  6  4  7) 386-C(  7  4  7) 387-C(  5  5  7) 388-R(  0  0  8)
+ 389-C(  1  0  8) 390-C(  2  0  8) 391-C(  3  0  8) 392-C(  4  0  8)
+ 393-C(  5  0  8) 394-C(  6  0  8) 395-C(  7  0  8) 396-R(  8  0  8)
+ 397-C(  1  1  8) 398-C(  2  1  8) 399-C(  3  1  8) 400-C(  4  1  8)
+ 401-C(  5  1  8) 402-C(  6  1  8) 403-C(  7  1  8) 404-C(  2  2  8)
+ 405-C(  3  2  8) 406-C(  4  2  8) 407-C(  5  2  8) 408-C(  6  2  8)
+ 409-C(  7  2  8) 410-C(  3  3  8) 411-C(  4  3  8) 412-C(  5  3  8)
+ 413-C(  6  3  8) 414-C(  4  4  8) 415-C(  5  4  8) 416-C(  6  4  8)
+ 417-C(  5  5  8)
+
+ DIRECT LATTICE VECTORS COMPON. (A.U.)     RECIP. LATTICE VECTORS COMPON. (A.U.) 
+        X            Y            Z              X            Y            Z
+   11.1524078    0.0000000    0.0000000      0.5633927    0.3252749    0.0000000
+   -5.5762039    9.6582684    0.0000000      0.0000000    0.6505499    0.0000000
+    0.0000000    0.0000000    8.8543118      0.0000000    0.0000000    0.7096187
+
+ DISK SPACE FOR EIGENVECTORS (FTN 10)    84992000 REALS
+
+ SYMMETRY ADAPTION OF THE BLOCH FUNCTIONS ENABLED
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT gordsh1     TELAPSE        0.63 TCPU        0.50
+
+ MATRIX SIZE: P(G) 1643296, F(G)  111320, P(G) IRR   87670, F(G) IRR   13839
+ MAX G-VECTOR INDEX FOR 1- AND 2-ELECTRON INTEGRALS 387
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INPUT       TELAPSE        0.64 TCPU        0.50
+
+ NEIGHBORS OF THE NON-EQUIVALENT ATOMS
+
+ N = NUMBER OF NEIGHBORS AT DISTANCE R
+    ATOM  N     R/ANG      R/AU   NEIGHBORS (ATOM LABELS AND CELL INDICES)
+   1 TI   6     2.8967     5.4740    7 TI   0 1 0    7 TI   0 1 1    8 TI   0 0 0
+                                     8 TI   0 0 1    6 TI   0 0 0    6 TI   0 0 1
+   1 TI   6     2.9508     5.5762    4 TI   0 0 0    4 TI   1 1 0    5 TI   0 0 0
+                                     5 TI   0 1 0    3 TI   0 0 0    3 TI   1 0 0
+   1 TI   6     4.1350     7.8140    2 TI   0 0 0    2 TI   0 0 1    2 TI   1 1 0
+                                     2 TI   1 1 1    2 TI   0 1 0    2 TI   0 1 1
+   1 TI   2     4.6855     8.8543    1 TI   0 0-1    1 TI   0 0 1
+   1 TI  12     5.0799     9.5996    6 TI   1 1 0    6 TI   1 1 1    8 TI   0 1 0
+                                     8 TI   0 1 1    7 TI   0 0 0    7 TI   0 0 1
+                                     7 TI  -1 0 0    7 TI  -1 0 1    6 TI   1 0 0
+                                     6 TI   1 0 1    8 TI  -1 0 0    8 TI  -1 0 1
+   1 TI   6     5.1109     9.6583    3 TI   1 1 0    3 TI   0-1 0    4 TI   1 0 0
+                                     4 TI   0 1 0    5 TI   1 1 0    5 TI  -1 0 0
+
+   3 TI   6     2.8967     5.4740    2 TI   0 1 0    2 TI   0 1 1    6 TI   0 0 0
+                                     6 TI   0 0 1    8 TI  -1 0 0    8 TI  -1 0 1
+   3 TI   6     2.9508     5.5762    4 TI   0 1 0    4 TI   0 0 0    5 TI  -1 0 0
+                                     5 TI   0 1 0    1 TI   0 0 0    1 TI  -1 0 0
+   3 TI   6     4.1350     7.8140    7 TI  -1 0 0    7 TI  -1 0 1    7 TI   0 1 0
+                                     7 TI   0 1 1    7 TI  -1 1 0    7 TI  -1 1 1
+   3 TI   2     4.6855     8.8543    3 TI   0 0-1    3 TI   0 0 1
+   3 TI  12     5.0799     9.5996    8 TI   0 1 0    8 TI   0 1 1    6 TI   0 1 0
+                                     6 TI   0 1 1    2 TI   0 0 0    2 TI   0 0 1
+                                     2 TI  -1 0 0    2 TI  -1 0 1    8 TI   0 0 0
+                                     8 TI   0 0 1    6 TI  -1 0 0    6 TI  -1 0 1
+   3 TI   6     5.1109     9.6583    1 TI  -1-1 0    1 TI   0 1 0    4 TI   1 1 0
+                                     4 TI  -1 0 0    5 TI  -1 1 0    5 TI   0 0 0
+
+
+ SYMMETRY ALLOWED INTERNAL DEGREE(S) OF FREEDOM:   3
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SYMM        TELAPSE        0.68 TCPU        0.55
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INT_SCREEN  TELAPSE        0.69 TCPU        0.55
+
+ *******************************************************************************
+ *                                                                             *
+ *                                                                             *
+ *         FFFFF  RRRR   EEEE   QQQ   U   U  EEEE  N   N   CCC  Y   Y          *
+ *         F      R   R  E     Q   Q  U   U  E     NN  N  C      Y Y           *
+ *         FFF    RRRR   EEEE  Q   Q  U   U  EEEE  N N N  C       Y            *
+ *         F      R   R  E     Q  QQ  U   U  E     N  NN  C       Y            *
+ *         F      R   R  EEEE   QQ Q   UUU   EEEE  N   N   CCC    Y            *
+ *                                                                             *
+ *                                                                             *
+ * CALCULATION OF PHONON FREQUENCIES AT A SET OF K POINTS BY USING A SUPERCELL *
+ * SCHEME. THE FOLLOWING SUPERCELL HAS BEEN USED:                              *
+ *     2.000     0.000     0.000                                               *
+ *     0.000     2.000     0.000                                               *
+ *     0.000     0.000     1.000                                               *
+ * THAT PERMITS THE CALCULATION OF MODES AT     4 K POINTS                     *
+ * INTENSITIES COMPUTED VIA THE BERRY PHASE APPROACH                           *
+ *                                                                             *
+ * REFERENCES TO BE QUOTED WHEN USING THIS MODULE:                             *
+ *                                                                             *
+ * F. Pascale, C.M. Zicovich-Wilson, F. Lopez, B. Civalleri                    *
+ * R. Orlando, R. Dovesi                                                       *
+ * The calculation of the vibration frequencies of crystalline                 *
+ * compounds and its implementation in the CRYSTAL code                        *
+ * J. Comput. Chem. 25 (2004) 888-897                                          *
+ *                                                                             *
+ * C.M. Zicovich-Wilson, F. Pascale, C. Roetti, V.R. Saunders,                 *
+ * R. Orlando, R. Dovesi                                                       *
+ * The calculation of the vibration frequencies of alpha-quartz:               *
+ * the effect of hamiltonian and basis set                                     *
+ * J. Comput. Chem. 25 (2004) 1873-1881                                        *
+ *******************************************************************************
+
+
+
+ ATOMS ISOTOPIC MASS (AMU) FOR FREQUENCY CALCULATION 
+
+    1 TI     47.9000    2 TI     47.9000    3 TI     47.9000    4 TI     47.9000
+    5 TI     47.9000    6 TI     47.9000    7 TI     47.9000    8 TI     47.9000
+ *******************************************************************************
+ *                                                                             *
+ * LIST OF THE K POINTS USED FOF PHONON DISPERSION.                            *
+ * IN THESE K POINTS THE DYNAMICAL MATRIX IS DIAGONALIZED                      *
+ * AND THE RESULTING FREQUENCIES ARE USED FOR THERMODYNAMICS                   *
+ *  K       WEIGHT       COORD                                                 *
+ *      1         1.        0  0  0                                            *
+ *      2         1.        0  1  0                                            *
+ *      3         1.        1  0  0                                            *
+ *      4         1.        1  1  0                                            *
+ * WITH SHRINKING FACTORS: IS1 =     2 IS2 =     2 IS3 =     1                 *
+ * AND RECIPROCAL LATTICE VECTORS:                                             *
+ *       2.1293159    1.2293611    0.0000000                                   *
+ *       0.0000000    2.4587222    0.0000000                                   *
+ *       0.0000000    0.0000000    1.3409850                                   *
+ *******************************************************************************
+
+ INFORMATION CONCERNING THE SCF+GRADIENT CALCULATIONS REQUIRED FOR
+ GENERATING FREQUENCIES. IN PRINCIPLE 3N+1 SCF + GRADIENT
+ CALCULATIONS  ARE REQUIRED;
+ FOR EACH OF THEM THE REMAINING POINT SYMMETRY IS INDICATED.
+ POINT SYMMETRY PERMITS TO GENERATE GRADIENTS FOR DISPLACEMENT B 
+ STARTING FROM THE GRADIENT GENERATED BY DISPLACEMENT A.
+
+   N   LABEL SYMBOL DISPLACEMENT     SYM. 
+
+   1     EQUILIBRIUM GEOMETRY           12
+
+   2      1   TI           DX           1
+   3      1   TI           DY        GENERATED FROM LINE X WITH OP   5
+   4      1   TI           DZ           2
+ USE OF RESIDUAL SYMMETRY AFTER DISPLACEMENT
+
+ NUMERICAL GRADIENT COMPUTED WITH A SINGLE DISPLACEMENT (+DX) FOR EACH
+ CARTESIAN COORDINATE WITH RESPECT TO THE EQUILIBRIUM CONFIGURATION
+ DX=  0.003 ANGSTROM
+ NUMBER OF IRREDUCIBLE ATOMS                     1
+ NUMBER OF SCF+GRADIENT CALCULATIONS             3
+
+  ATOM  SYMOP  ORDER
+    1      4      2
+
+ ATOM  : IRREDUCIBLE ATOM
+ SYMOP : NUMBER OF SYMMETRY OPERATORS THAT DOESN'T MOVE THE IRREDUCIBLE ATOM
+ ORDER : MAXIMUM ORDER AMONG THE OPERATORS OF THE IRREDUCIBLE ATOM
+
+ *******************************************************************************
+
+
+ GCALCO - MAX INDICES DIRECT LATTICE VECTOR    14    14    16
+ NO.OF VECTORS CREATED 6999 STARS  388 RMAX   116.90707 BOHR
+
+ CAPPA:IS1 16;IS2 16;IS3 16; K PTS MONK NET 417; SYMMOPS:K SPACE  12;G SPACE  12
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT gordsh1     TELAPSE        0.70 TCPU        0.56
+
+ MATRIX SIZE: P(G) 1643296, F(G)  111320, P(G) IRR   87670, F(G) IRR   13839
+ MAX G-VECTOR INDEX FOR 1- AND 2-ELECTRON INTEGRALS 387
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INPUT       TELAPSE        0.70 TCPU        0.56
+
+ SYMMETRY ALLOWED INTERNAL DEGREE(S) OF FREEDOM:   3
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SYMM        TELAPSE        0.74 TCPU        0.60
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INT_SCREEN  TELAPSE        0.74 TCPU        0.61
+
+ DFT PARAMETERS
+
+     ATOM       ELECTRONS   NET CHARGE   R(ANGSTROM)
+   1  22  TI     22.0000      0.0000     1.47000000
+
+ SIZE OF GRID=      17547
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MAKE_GRID2  TELAPSE        1.65 TCPU        1.51
+ BECKE WEIGHT FUNCTION
+ RADSAFE =     2.00
+ TOLERANCES - DENSITY:10**- 8; POTENTIAL:10**- 9; GRID WGT:10**-16
+
+ RADIAL INTEGRATION  - INTERVALS (POINTS,UPPER LIMIT):            1( 75,  4.0*R)
+
+ ANGULAR INTEGRATION - INTERVALS (ACCURACY LEVEL [N. POINTS] UPPER LIMIT):
+  1(  4[  86]   0.2)  2(  8[ 194]   0.5)  3( 12[ 350]   0.9)  4( 16[ 974]   3.5)
+  5( 12[ 350]9999.0)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT INT_CALC    TELAPSE        1.69 TCPU        1.55
+
+ *******************************************************************************
+ Phonon: Ti/194                                                                  
+ CRYSTAL - SCF - TYPE OF CALCULATION :  UNRESTRICTED OPEN SHELL
+ *******************************************************************************
+
+ CAPPA:IS1 16;IS2 16;IS3 16; K PTS MONK NET 417; SYMMOPS:K SPACE  12;G SPACE  12
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SDIK        TELAPSE        2.90 TCPU        2.75
+
+ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+         ATOMIC WAVEFUNCTION(S)
+
+
+ NUCLEAR CHARGE 22.0  SYMMETRY SPECIES            S    P    D
+ N. ELECTRONS   22.0  NUMBER OF PRIMITIVE GTOS   17   11    6
+                      NUMBER OF CONTRACTED GTOS   6    4    3
+                      NUMBER OF CLOSED SHELLS     4    2    0
+                      OPEN SHELL OCCUPATION       0    0    2
+
+  ZNUC  SCFIT    TOTAL HF ENERGY   KINETIC ENERGY   VIRIAL THEOREM ACCURACY
+  22.0    33    -8.482492036E+02  8.488467594E+02 -1.999296038E+00  4.7E-06
+
+ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE        2.91 TCPU        2.77
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE       14.63 TCPU       14.44
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE       14.65 TCPU       14.46
+ NUMERICALLY INTEGRATED DENSITY     88.0000032916     88.0000032916
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE       15.02 TCPU       14.82
+ CYC   0 ETOT(AU) -6.793279078309E+03 DETOT -6.79E+03 tst  0.00E+00 PX  1.00E+00
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE       15.36 TCPU       15.16
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE       31.88 TCPU       31.66
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -1.6330602E-01 (RES. CHARGE  1.38E-11;IT. 12)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE       59.02 TCPU       58.75
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE       59.04 TCPU       58.77
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE       71.72 TCPU       71.45
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE       71.73 TCPU       71.46
+ NUMERICALLY INTEGRATED DENSITY     88.0000030605     88.0000030605
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE       72.10 TCPU       71.83
+ CYC   1 ETOT(AU) -6.789708867774E+03 DETOT  3.57E+00 tst  0.00E+00 PX  1.00E+00
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE       83.57 TCPU       83.30
+ DIIS TEST: 0.30524E+00 AT SCF   CYCLE   1 - MIX   90 %
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE       90.10 TCPU       89.80
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -1.4821211E-01 (RES. CHARGE  9.65E-11;IT. 12)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      118.01 TCPU      117.71
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      118.03 TCPU      117.72
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      130.76 TCPU      130.45
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      130.78 TCPU      130.47
+ NUMERICALLY INTEGRATED DENSITY     88.0000030917     88.0000030917
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      131.14 TCPU      130.83
+ CYC   2 ETOT(AU) -6.789743478295E+03 DETOT -3.46E-02 tst  1.63E-05 PX  1.57E-02
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      142.67 TCPU      142.36
+ DIIS TEST: 0.19569E+00 AT SCF   CYCLE   2 - DIIS ACTIVE - HISTORY:     2 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      149.06 TCPU      148.74
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.3697956E-02 (RES. CHARGE  7.44E-10;IT. 12)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      176.40 TCPU      176.05
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      176.42 TCPU      176.06
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      189.46 TCPU      189.06
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      189.48 TCPU      189.08
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      189.85 TCPU      189.44
+ CYC   3 ETOT(AU) -6.789766533779E+03 DETOT -2.31E-02 tst  1.44E-03 PX  3.68E-02
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      201.18 TCPU      200.77
+ DIIS TEST: 0.12091E-02 AT SCF   CYCLE   3 - DIIS ACTIVE - HISTORY:     3 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      207.73 TCPU      207.32
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.2327177E-02 (RES. CHARGE  6.39E-12;IT. 12)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      235.07 TCPU      234.60
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      235.08 TCPU      234.61
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      248.07 TCPU      247.58
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      248.09 TCPU      247.59
+ NUMERICALLY INTEGRATED DENSITY     88.0000032164     88.0000032164
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      248.44 TCPU      247.95
+ CYC   4 ETOT(AU) -6.789761910392E+03 DETOT  4.62E-03 tst  1.93E-04 PX  8.84E-03
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      259.75 TCPU      259.25
+ DIIS TEST: 0.11468E-04 AT SCF   CYCLE   4 - DIIS ACTIVE - HISTORY:     4 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      265.77 TCPU      265.27
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1731638E-02 (RES. CHARGE  2.87E-12;IT. 12)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      293.16 TCPU      292.53
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      293.18 TCPU      292.54
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      306.00 TCPU      305.36
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      306.02 TCPU      305.38
+ NUMERICALLY INTEGRATED DENSITY     88.0000032165     88.0000032165
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      306.38 TCPU      305.74
+ CYC   5 ETOT(AU) -6.789761385821E+03 DETOT  5.25E-04 tst  1.19E-06 PX  7.09E-04
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      317.99 TCPU      317.34
+ DIIS TEST: 0.10561E-04 AT SCF   CYCLE   5 - DIIS ACTIVE - HISTORY:     5 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      324.99 TCPU      324.35
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1699473E-02 (RES. CHARGE  2.07E-10;IT. 10)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      351.82 TCPU      351.11
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      351.84 TCPU      351.12
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      364.42 TCPU      363.71
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      364.44 TCPU      363.73
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      364.81 TCPU      364.09
+ CYC   6 ETOT(AU) -6.789761370106E+03 DETOT  1.57E-05 tst  2.38E-07 PX  1.31E-04
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      376.53 TCPU      375.82
+ DIIS TEST: 0.31621E-07 AT SCF   CYCLE   6 - DIIS ACTIVE - HISTORY:     6 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      382.74 TCPU      382.00
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691820E-02 (RES. CHARGE  4.91E-11;IT. 10)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      409.67 TCPU      408.86
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      409.68 TCPU      408.87
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      422.51 TCPU      421.68
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      422.53 TCPU      421.69
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      422.89 TCPU      422.05
+ CYC   7 ETOT(AU) -6.789761366132E+03 DETOT  3.97E-06 tst  7.49E-10 PX  6.53E-06
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      434.48 TCPU      433.64
+ DIIS TEST: 0.29368E-07 AT SCF   CYCLE   7 - DIIS ACTIVE - HISTORY:     7 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      441.63 TCPU      440.80
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691765E-02 (RES. CHARGE  9.46E-11;IT.  8)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      468.85 TCPU      468.02
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      468.87 TCPU      468.03
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      481.69 TCPU      480.85
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      481.71 TCPU      480.87
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      482.09 TCPU      481.25
+ CYC   8 ETOT(AU) -6.789761365886E+03 DETOT  2.46E-07 tst  1.27E-10 PX  5.51E-06
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      494.10 TCPU      492.46
+ DIIS TEST: 0.45191E-09 AT SCF   CYCLE   8 - DIIS ACTIVE - HISTORY:     8 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      500.49 TCPU      498.85
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691348E-02 (RES. CHARGE  7.22E-10;IT.  8)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      527.29 TCPU      525.59
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      527.30 TCPU      525.60
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      540.39 TCPU      538.68
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      540.42 TCPU      538.70
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      540.83 TCPU      539.11
+ CYC   9 ETOT(AU) -6.789761365626E+03 DETOT  2.60E-07 tst  4.45E-12 PX  4.61E-07
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      552.37 TCPU      550.65
+ DIIS TEST: 0.27132E-09 AT SCF   CYCLE   9 - DIIS ACTIVE - HISTORY:     9 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      559.35 TCPU      557.62
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691346E-02 (RES. CHARGE  1.93E-10;IT.  6)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      586.40 TCPU      584.59
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      586.41 TCPU      584.61
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      599.55 TCPU      597.74
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      599.57 TCPU      597.76
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      599.92 TCPU      598.11
+ CYC  10 ETOT(AU) -6.789761365606E+03 DETOT  1.98E-08 tst  6.46E-12 PX  9.22E-07
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      612.22 TCPU      610.38
+ DIIS TEST: 0.32129E-09 AT SCF   CYCLE  10 - DIIS ACTIVE - HISTORY:    10 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      619.17 TCPU      617.33
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691349E-02 (RES. CHARGE  1.99E-13;IT.  4)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      646.10 TCPU      644.25
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      646.12 TCPU      644.26
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      659.29 TCPU      656.84
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      659.31 TCPU      656.86
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      659.68 TCPU      657.23
+ CYC  11 ETOT(AU) -6.789761365603E+03 DETOT  3.52E-09 tst  1.21E-11 PX  1.35E-06
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      672.14 TCPU      669.38
+ DIIS TEST: 0.26709E-09 AT SCF   CYCLE  11 - DIIS ACTIVE - HISTORY:    11 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      678.83 TCPU      676.06
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691352E-02 (RES. CHARGE  2.84E-14;IT.  4)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      705.66 TCPU      702.56
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      705.68 TCPU      702.57
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      718.70 TCPU      715.28
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      718.72 TCPU      715.30
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      719.07 TCPU      715.66
+ CYC  12 ETOT(AU) -6.789761365599E+03 DETOT  3.27E-09 tst  3.26E-12 PX  7.16E-07
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      731.42 TCPU      727.70
+ DIIS TEST: 0.89416E-10 AT SCF   CYCLE  12 - DIIS ACTIVE - HISTORY:    12 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      737.57 TCPU      733.51
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691353E-02 (RES. CHARGE  2.27E-13;IT.  4)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      764.17 TCPU      759.66
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      764.18 TCPU      759.67
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      776.96 TCPU      772.25
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      776.97 TCPU      772.27
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      777.39 TCPU      772.58
+ CYC  13 ETOT(AU) -6.789761365599E+03 DETOT  2.11E-10 tst  2.38E-14 PX  1.33E-08
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT DIIS        TELAPSE      789.59 TCPU      784.45
+ DIIS TEST: 0.86779E-10 AT SCF   CYCLE  13 - DIIS ACTIVE - HISTORY:    13 CYCLES
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT FDIK        TELAPSE      795.42 TCPU      790.28
+ POSSIBLY CONDUCTING STATE - EFERMI(AU) -5.1691353E-02 (RES. CHARGE  6.50E-10;IT.  0)
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT PDIG        TELAPSE      821.98 TCPU      816.60
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MOQGAD      TELAPSE      822.00 TCPU      816.63
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT SHELLXN     TELAPSE      834.97 TCPU      829.35
+ ::: PSEUDO TOTAL   ENERGY                        -6.5355497392560E+03
+ ::: VIRIAL COEFFICIENT                            1.0190252871630E+00
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT MONMO3      TELAPSE      834.99 TCPU      829.37
+ NUMERICALLY INTEGRATED DENSITY     88.0000032167     88.0000032167
+ EXCHANGE ENERGY: -0.246622237559E+03  CORRELATION ENERGY: -0.758938876908E+01
+ TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT NUMDFT      TELAPSE      835.34 TCPU      829.72
+ CYC  14 ETOT(AU) -6.789761365584E+03 DETOT  1.50E-08 tst  9.47E-15 PX  1.33E-08
+
+ == SCF ENDED - CONVERGENCE ON ENERGY      E(AU) -6.7897613655840E+03 CYCLES  14
+
+
+ ENERGY EXPRESSION=HARTREE+FOCK EXCH*0.25000+(PBE        EXCH)*0.75000+PBE        CORR
+
+ FINITE TEMPERATURE DFT CALCULATION 
+ TEMPERATURE      (T)    2.000000000000E-01 HARTREE 
+ ENERGY           (E)   -6.789761365584E+03
+ FREE ENERGY      (F)   -6.802525250040E+03
+ ELECTRON ENTROPY (S)    6.381942227808E+01
+ (E(T)+F(T))/2    (E0)  -6.796143307812E+03
+
+
+ TOTAL ENERGY(DFT)(AU)( 14) -6.7961433078118E+03 DE 1.5E-08 tester 9.5E-15

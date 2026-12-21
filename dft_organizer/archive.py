@@ -1,10 +1,10 @@
 import json
-import os
 from pathlib import Path
 from typing import Optional
 
 import polars as pl
 
+from dft_organizer.json_utils import json_safe
 from dft_organizer.reporting import scan_calculations, save_reports
 from dft_organizer.sevenzip import compress_with_7z, extract_7z
 from dft_organizer.reporting import generate_reports_only
@@ -13,7 +13,7 @@ from dft_organizer.reporting import generate_reports_only
 def _serialize_nested(v):
     if v is None:
         return ""
-    return json.dumps(v)
+    return json.dumps(json_safe(v), allow_nan=False)
 
 
 def archive_and_save(
@@ -21,6 +21,7 @@ def archive_and_save(
     make_report: bool = True,
     aiida: bool = False,
     skip_errors: bool = False,
+    allow_zero_min_distance: bool = False,
 ) -> Optional[pl.DataFrame]:
     """
     Archive directory, create report
@@ -33,12 +34,23 @@ def archive_and_save(
     summary_store = []
     error_dict_crystal = {}
     error_dict_fleur = {}
+    phonon_store = []
 
     if make_report:
-        summary_store, error_dict_crystal, error_dict_fleur, *_ = scan_calculations(
-            root_path, aiida=aiida, verbose=True, skip_errors=skip_errors
+        summary_store, error_dict_crystal, error_dict_fleur, phonon_store = (
+            scan_calculations(
+                root_path, aiida=aiida, verbose=True, skip_errors=skip_errors
+            )
         )
-        save_reports(root_path, summary_store, error_dict_crystal, error_dict_fleur)
+        save_reports(
+            root_path,
+            summary_store,
+            error_dict_crystal,
+            error_dict_fleur,
+            phonon_store=phonon_store,
+            allow_zero_min_distance=allow_zero_min_distance,
+            skip_errors=skip_errors,
+        )
 
     root_archive_path = root_path.parent / f"{root_path.name}.7z"
     if compress_with_7z(root_path, root_archive_path):

@@ -7,7 +7,7 @@ def parse_seebeck_first_line(filepath: str) -> tuple[float, dict, float, float]:
         - average S (float)
         - S components dictionary: {"S_xx": .., "S_yy": .., "S_zz": ..}
         - temperature T (float)
-        - chemical potential Mu (float, in Hartree)
+        - chemical potential Mu (float, eV for Mu(eV) headers)
     """
     filepath = Path(filepath)
     if not filepath.exists():

@@ -9,7 +9,50 @@ from pycrystal import CRYSTOUT, CRYSTOUT_Error
 from ase.geometry import cell_to_cellpar
 
 from dft_organizer.ase_utils import get_formula
-from dft_organizer.crystal_parser.parse_properties import parse_seebeck_first_line
+from .spectra import side_properties
+from .transport import TRANSPORT_FILES as _TRANSPORT_FILES, transport_summary
+from dft_organizer.crystal_parser.properties.phonon import parse_crystal_phonons
+
+def refine_crystal_properties_type(
+    calc_dir: Path, output_path: Path, allow_side_files: bool = True
+) -> str:
+    """Refine a CRYSTAL ``properties`` calc_type into a specific subtype.
+
+    Detection order (first match wins):
+    1. ``SEEBECK.DAT`` / ``SIGMA.DAT`` / ``KAPPA.DAT`` / ``TDF.DAT`` present -> ``transport``
+    2. ``PHONON.DAT`` / ``FREQ.DAT`` present, or ``FREQCALC`` / ``FREQUENCY CALCULATION``
+       in the OUTPUT text -> ``phonon``
+    3. ``ELASTIC.DAT`` present, or ``ELASTIC`` in the OUTPUT text -> ``elastic``
+    4. ``BAND.DAT`` / ``DOSS.DAT`` present -> ``electron``
+    5. otherwise ``properties`` (unchanged)
+
+    Side files are the stage products of the properties run of the directory.
+    When the directory also holds an ``OUTPUT_prop`` (a separate properties
+    stage), they belong to that stage and must not refine an SCF OUTPUT.
+    """
+    if allow_side_files:
+        try:
+            names = set(p.name.upper() for p in calc_dir.iterdir() if p.is_file())
+        except Exception:
+            names = set()
+        if names & _TRANSPORT_FILES:
+            return "transport"
+        if {"PHONON.DAT", "FREQ.DAT"} & names:
+            return "phonon"
+        if "ELASTIC.DAT" in names:
+            return "elastic"
+        if {"BAND.DAT", "DOSS.DAT", "FORT.25"} & names:
+            return "electron"
+
+    try:
+        text = output_path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return "properties"
+    if "FREQCALC" in text or "FREQUENCY CALCULATION" in text:
+        return "phonon"
+    if "ELASTIC" in text:
+        return "elastic"
+    return "properties"
 
 
 def count_optimization_cycles(filename):
@@ -57,6 +100,125 @@ def round_floats(obj, ndigits: int = 2):
         return round(obj, ndigits)
 
     return obj
+
+
+_HARTREE_TO_EV = 27.2114
+
+_FERMI_LINE = re.compile(r"FERMI ENERGY:\s*([-+0-9.Ee]+)\s*Ha")
+
+_SCFLINE = re.compile(r" == SCF ENDED - ([^\n]+)")
+
+_FORCES_BLOCK = re.compile(
+    r"CARTESIAN FORCES IN HARTREE/BOHR[^\n]*\n(.*?)\n\s*RESULTANT FORCE",
+    re.DOTALL,
+)
+_FORCE_LINE = re.compile(
+    r"^\s*\d+\s+\d+\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)\s*$",
+    re.MULTILINE,
+)
+
+_PROPS_TIMING = re.compile(r"TOTAL CPU TIME\s*=")
+
+
+def _fermi_energy_from_text(text: str) -> float | None:
+    """Fermi energy in eV from the last ``FERMI ENERGY: ... Ha`` line, if any."""
+    matches = _FERMI_LINE.findall(text)
+    if not matches:
+        return None
+    try:
+        return round(float(matches[-1]) * _HARTREE_TO_EV, 6)
+    except ValueError:
+        return None
+
+
+def _last_scf_converged(text: str) -> bool | None:
+    """Convergence of the LAST ``SCF ENDED`` block, so an early converged step
+    cannot mask a later failure. ``None`` when the output has no SCF end."""
+    matches = _SCFLINE.findall(text)
+    if not matches:
+        return None
+    return matches[-1].strip().upper().startswith("CONVERGENCE ON ENERGY")
+
+
+def _forces_from_text(text: str) -> list[list[float]] | None:
+    """Forces of the last ``CARTESIAN FORCES IN HARTREE/BOHR`` block, in
+    Hartree/Bohr. CRYSTAL prints one line per atom of the cell."""
+    blocks = _FORCES_BLOCK.findall(text)
+    if not blocks:
+        return None
+    forces = [
+        [float(m.group(1)), float(m.group(2)), float(m.group(3))]
+        for m in _FORCE_LINE.finditer(blocks[-1])
+    ]
+    return forces or None
+
+
+def _crystal_result_ready(
+    output_path: Path,
+    subtype: str,
+    optgeom: bool,
+    ion_converged,
+    energy,
+    text: str,
+    prop_stage: bool = False,
+    allow_side_files: bool = True,
+    phonon_cache: dict | None = None,
+    transport: dict | None = None,
+    spectra: dict | None = None,
+) -> tuple[bool | None, str]:
+    """Whether the required result of the run is present, and why it is not.
+
+    ``prop_stage`` marks the properties stage (``OUTPUT_prop`` or a
+    properties-only OUTPUT): the SCF energy is not its result, and a generic
+    properties run without side files has no defined result to confirm.
+    """
+    if optgeom:
+        return ion_converged is True, "Geometry relaxation did not converge"
+    if subtype == "transport":
+        return bool(transport and transport.get("transport_details")), "No valid CRYSTAL transport data"
+    if subtype == "electron":
+        present = bool({"fort.25", "BAND.DAT", "DOSS.DAT"} & (spectra or {}).keys())
+        return present, "No band data (BAND.DAT/DOSS.DAT)"
+    if subtype == "elastic":
+        present = "ELASTIC.DAT" in (spectra or {})
+        return present, "No elastic constants data (ELASTIC.DAT)"
+    if subtype == "phonon":
+        parsed = parse_crystal_phonons(
+            output_path, text=text, allow_side_files=allow_side_files
+        )
+        if phonon_cache is not None:
+            phonon_cache[output_path] = parsed
+        return parsed is not None, "Frequency calculation produced no frequency block"
+    if prop_stage:
+        return None, "No result file of a generic properties run"
+    return energy is not None, "Calculation did not finish: no final energy"
+
+
+def _set_exit_status(results: dict, program_finished, scf_converged, result_ready, result_message) -> None:
+    """exit_status derived from the files: 0 when the files confirm the
+    completion of the required stages, 1 on a confirmed error or interruption,
+    None (with the reason in exit_message) when a state cannot be determined."""
+    failures = []
+    if result_ready is False:
+        failures.append(result_message)
+    if scf_converged is False:
+        failures.append("Electronic SCF convergence was not reached")
+    if program_finished is False:
+        failures.append("CRYSTAL did not finish normally")
+    if failures:
+        results["exit_status"] = 1
+        results["exit_message"] = failures[0]
+        return
+    if program_finished is True and result_ready is True:
+        results["exit_status"] = 0
+        return
+    unknown = []
+    if program_finished is None:
+        unknown.append("program completion")
+    if result_ready is None:
+        unknown.append("requested result")
+    results["exit_status"] = None
+    results["exit_message"] = "Could not determine: " + ", ".join(unknown)
 
 
 def _structure_displacement(structures: list) -> dict:
@@ -128,7 +290,7 @@ def is_properties_output(path: Path) -> bool:
     return has_properties_marker and not has_scf_marker
 
 
-def _parse_properties_only(path: Path) -> dict:
+def _parse_properties_only(path: Path, phonon_cache: dict | None = None) -> dict:
     results: dict = {
         "bandgap": float("nan"),
         "duration": float("nan"),
@@ -148,10 +310,24 @@ def _parse_properties_only(path: Path) -> dict:
         "seebeck_coefficient_uvk": float("nan"),
         "mu_ev": float("nan"),
         "temperature_k": float("nan"),
+        "total_energy": float("nan"),
+        "fermi_energy": float("nan"),
+        "program_finished": None,
+        "scf_converged": None,
     }
 
     with open(path, "r") as f:
         content = f.read()
+
+    program_finished = _PROPS_TIMING.search(content) is not None
+    results["program_finished"] = program_finished
+    subtype = refine_crystal_properties_type(path.parent, path)
+    transport = transport_summary(path.parent) if subtype == "transport" else {}
+    side = side_properties(path.parent) if subtype in ("electron", "elastic", "transport") else {}
+    result_ready, result_message = _crystal_result_ready(
+        path, subtype, False, None, None, content, prop_stage=True, phonon_cache=phonon_cache,
+        transport=transport, spectra=side.get("crystal_spectra")
+    )
 
     duration_match = re.search(r"TOTAL CPU TIME\s*=\s*([\d.]+)", content)
     if duration_match:
@@ -171,17 +347,8 @@ def _parse_properties_only(path: Path) -> dict:
     elif "CONDUCTING STATE" in content:
         results["bandgap"] = 0.0
 
-    seebeck_file = path.parent / "SEEBECK.DAT"
-    if seebeck_file.exists():
-        try:
-            avg_s, S_components, temperature, mu = parse_seebeck_first_line(
-                str(seebeck_file)
-            )
-            results["seebeck_coefficient_uvk"] = avg_s * 1e6
-            results["mu_ev"] = mu
-            results["temperature_k"] = temperature
-        except Exception:
-            pass
+    results.update(transport)
+    results.update(side)
 
     atom_block = re.search(
         r"ATOM\s+N\.AT\.\s+SHELL\s+X\(A\)\s+Y\(A\)\s+Z\(A\)\s+EXAD\s+N\.ELECT\.\s*\n([\s\S]*?)\n\s*\*{2,}",
@@ -272,41 +439,89 @@ def _parse_properties_only(path: Path) -> dict:
         except Exception:
             pass
 
+    _set_exit_status(results, program_finished, None, result_ready, result_message)
+
     return results
 
 
-def parse_crystal_output(path: Path) -> dict:
+def _crystal_unreadable(path: Path, error: Exception) -> dict:
+    """Placeholder summary for an OUTPUT pycrystal cannot read."""
+    print(f"CRYSTAL OUTPUT file: {path} is not readable!")
+    results = {
+        "bandgap": float("nan"),
+        "duration": float("nan"),
+        "sum_sq_disp": float("nan"),
+        "rmsd_disp": float("nan"),
+        "chemical_formula": "",
+        "techs_1_FMIXING": "",
+        "techs_2": "",
+        "t1": "",
+        "t5": "",
+        "k": float("nan"),
+        "H": "",
+        "smear": float("nan"),
+        "spin": float("nan"),
+        "optgeom": False,
+        "num_opt_cycles": 0,
+        "seebeck_coefficient_uvk": float("nan"),
+        "mu_ev": float("nan"),
+        "temperature_k": float("nan"),
+        "total_energy": float("nan"),
+        "fermi_energy": float("nan"),
+        "program_finished": None,
+        "scf_converged": None,
+        "scf_iterations_total": None,
+        "scf_iterations_last": None,
+        "ionic_steps": None,
+        "exit_status": 1,
+        "exit_message": f"CRYSTAL output could not be parsed: {error}",
+    }
+    return round_floats(results, 2)
+
+
+def crystal_properties(content):
+    """Expose additional parsed CRYSTAL properties at their printed precision."""
+    row = {}
+    elastic = content.get("elastic") or {}
+    for key in ("K_V", "G_V", "K_R", "G_R", "K", "G", "E", "v"):
+        value = elastic.get(key)
+        if value is not None and math.isfinite(value):
+            row[f"elastic_{key}"] = value
+    nested = {}
+    for section, keys in (
+        ("elastic", ("elastic_constants", "elastic_moduli")),
+        ("phonons", ("td", "born_charges", "ir_active", "raman_active")),
+        ("optics", ("refrind", "birefringence")),
+        ("electrons", ("bands", "dos")),
+    ):
+        for key in keys:
+            value = (content.get(section) or {}).get(key)
+            if value is not None and (not hasattr(value, "__len__") or len(value)):
+                nested[key] = value
+    phonons = content.get("phonons") or {}
+    if phonons.get("zpe") is not None:
+        row["crystal_zpe_ev"] = phonons["zpe"]
+    if nested:
+        row["crystal_properties"] = nested
+    return row
+
+
+def parse_crystal_output(path: Path, *, phonon_cache: dict | None = None) -> dict:
     try:
         co = CRYSTOUT(str(path))
         content: dict = co.info
     except CRYSTOUT_Error as e:
         if "PROPERTIES output with insufficient information" in str(e):
             print(f"CRYSTAL OUTPUT file: {path} is PROPERTIES-only, parsing manually")
-            return round_floats(_parse_properties_only(path), 2)
-        print(f"CRYSTAL OUTPUT file: {path} is not readable!")
-        return round_floats(
-            {
-                "bandgap": float("nan"),
-                "duration": float("nan"),
-                "sum_sq_disp": float("nan"),
-                "rmsd_disp": float("nan"),
-                "chemical_formula": "",
-                "techs_1_FMIXING": "",
-                "techs_2": "",
-                "t1": "",
-                "t5": "",
-                "k": float("nan"),
-                "H": "",
-                "smear": float("nan"),
-                "spin": float("nan"),
-                "optgeom": False,
-                "num_opt_cycles": 0,
-                "seebeck_coefficient_uvk": float("nan"),
-                "mu_ev": float("nan"),
-                "temperature_k": float("nan"),
-            },
-            2,
-        )
+            raw = _parse_properties_only(path, phonon_cache)
+            if "transport_details" in raw or "crystal_spectra" in raw:
+                return raw
+            return round_floats(raw, 2)
+        return _crystal_unreadable(path, e)
+    except Exception as e:
+        # pycrystal raises bare ValueError/KeyError/IndexError on damaged
+        # outputs; one broken file must not fail the whole report
+        return _crystal_unreadable(path, e)
 
     results: dict = {}
 
@@ -359,18 +574,48 @@ def parse_crystal_output(path: Path) -> dict:
     except Exception:
         results["duration"] = float("nan")
 
-    # seebeck
-    seebeck_file = path.parent / "SEEBECK.DAT"
-    if seebeck_file.exists():
-        try:
-            avg_s, S_components, temperature, mu = parse_seebeck_first_line(str(seebeck_file))
-            results["seebeck_coefficient_uvk"] = avg_s * 1e6
-            results["mu_ev"] = mu
-            results["temperature_k"] = temperature
-        except Exception:
-            results["seebeck_coefficient_uvk"] = float("nan")
-            results["mu_ev"] = float("nan")
-            results["temperature_k"] = float("nan")
+    # physics results (pycrystal reports energy already converted to eV)
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        text = ""
+    ncycles = content.get("ncycles") or []
+    optgeom = bool(content.get("optgeom"))
+    try:
+        energy = float(content.get("energy")) if content.get("energy") is not None else None
+    except (TypeError, ValueError):
+        energy = None
+    ion_converged = content.get("ion_conv")
+    program_finished = content.get("finished")
+    scf_converged = _last_scf_converged(text)
+
+    results["total_energy"] = energy
+    results["fermi_energy"] = _fermi_energy_from_text(text)
+    forces = _forces_from_text(text)
+    if forces is not None:
+        results["final_forces"] = forces
+        results["force_unit"] = "Hartree/Bohr"
+    results["program_finished"] = program_finished
+    results["scf_converged"] = scf_converged
+    results["scf_iterations_total"] = int(sum(ncycles)) if ncycles else None
+    results["scf_iterations_last"] = int(ncycles[-1]) if ncycles else None
+    results["ionic_steps"] = len(ncycles) if optgeom else None
+
+    prop_stage = path.name.upper() == "OUTPUT_PROP"
+    allow_side_files = prop_stage or not (path.parent / "OUTPUT_prop").is_file()
+    subtype = refine_crystal_properties_type(
+        path.parent, path, allow_side_files=allow_side_files
+    )
+    transport = transport_summary(path.parent) if subtype == "transport" else {}
+    side = side_properties(path.parent) if subtype in ("electron", "elastic", "transport") else {}
+    result_ready, result_message = _crystal_result_ready(
+        path, subtype, optgeom, ion_converged, energy, text,
+        prop_stage=prop_stage, allow_side_files=allow_side_files, phonon_cache=phonon_cache,
+        transport=transport, spectra=side.get("crystal_spectra"),
+    )
+
+    if subtype == "elastic" and not optgeom and (content.get("elastic") or {}).get("elastic_constants"):
+        result_ready = True
 
     # band gap
     bandgap = float("nan")
@@ -394,10 +639,14 @@ def parse_crystal_output(path: Path) -> dict:
             results["beta"] = round(float(beta), 2)
             results["gamma"] = round(float(gamma), 2)
             results["chemical_formula"] = get_formula(ase_obj, find_gcd=True)
+            if optgeom and ion_converged is True:
+                results["cell"] = ase_obj.cell.array.tolist()
+                results["positions"] = ase_obj.positions.tolist()
+                results["numbers"] = ase_obj.numbers.tolist()
             try:
                 import spglib
                 dataset = spglib.get_symmetry_dataset((
-                    ase_obj.get_cell(), ase_obj.get_positions(), ase_obj.get_atomic_numbers(),
+                    ase_obj.get_cell(), ase_obj.get_scaled_positions(), ase_obj.get_atomic_numbers(),
                 ))
                 if dataset is not None:
                     results["space_group"] = dataset.number
@@ -417,7 +666,17 @@ def parse_crystal_output(path: Path) -> dict:
     # displacement metrics
     results.update(_structure_displacement(structs if isinstance(structs, list) else []))
 
-    return round_floats(results, 2)
+    _set_exit_status(results, program_finished, scf_converged, result_ready, result_message)
+
+    # Energy, Fermi level and forces keep their precision in the machine report
+    summary = round_floats(results, 2)
+    for key in ("total_energy", "fermi_energy", "final_forces", "cell", "positions"):
+        if results.get(key) is not None:
+            summary[key] = results[key]
+    summary.update(crystal_properties(content))
+    summary.update(transport)
+    summary.update(side)
+    return summary
 
 
 if __name__ == "__main__":

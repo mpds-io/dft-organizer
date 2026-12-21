@@ -34,6 +34,7 @@ MPDS reference CSV (``mpds_dir``):
 from __future__ import annotations
 
 import json
+from dft_organizer.json_utils import json_safe
 import re
 import math
 from collections import defaultdict
@@ -290,7 +291,7 @@ def compare_seebeck(
 
     json_out = output_dir / f"seebeck_comparison_{time_now}.json"
     with open(json_out, "w") as f:
-        json.dump(rows, f, indent=2, default=str)
+        json.dump(json_safe(rows), f, indent=2, default=str, allow_nan=False)
     print(f"Seebeck comparison JSON saved to: {json_out}")
 
     return result
