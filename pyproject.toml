@@ -1,6 +1,6 @@
 [project]
 name = "dft-organizer"
-version = "0.3.0"
+version = "0.3.1"
 description = "DFT materials data organizer with error parsing and archiving"
 authors = [
     { name = "Alina Zhidkovskaya", email = "alina@mpds.io" },
@@ -45,7 +45,7 @@ classifiers = [
 [project.optional-dependencies]
 phonopy = ["phonopy>=2.19,<3", "h5py>=3"]
 abacus = [
-    "aiida-abacus @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract.git@0.3.3",
+    "aiida-penteract @ git+ssh://git@ssh.bitbucket.org/tilde-mi/aiida-penteract",
 ]
 aiida = [
     "aiida-crystal-dft @ git+https://github.com/tilde-lab/aiida-crystal-dft",
