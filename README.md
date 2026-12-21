@@ -16,7 +16,7 @@ Requires Python ≥ 3.9 and `7z` command-line tool.
 
 Install the base package with `pip install .`. This works without Bitbucket access.
 
-For ABACUS file reports, use Python 3.10+ and run `pip install '.[abacus]'`. This extra installs `aiida-abacus` from the private Bitbucket repository via SSH. You need a key with read access.
+For ABACUS file reports, use Python 3.10+ and run `pip install '.[abacus]'`. Only this extra installs `aiida-penteract` from the private Bitbucket repository via SSH. You need a key with read access.
 
 For AiiDA database reports and exports, run `pip install '.[aiida]'`. File reports do not require AiiDA.
 
@@ -93,10 +93,10 @@ ABACUS calculations are read from their files, so no AiiDA profile is needed. Ex
 
 - Calculations are recognized by the ABACUS version banner in `running_scf.log`, `running_relax.log` and `running_cell-relax.log`. The log may lie next to the other files of the calculation or in the `OUT.<suffix>` directory. Other calculation types, such as `md` and `nscf`, are not read.
 - For an SCF run the structure is taken from the input file named by `stru_file` in `INPUT` (`STRU` by default). For a relaxation it is taken from `STRU_FINAL` or `STRU_ION_D`, the names written by ABACUS 3.11 and 3.10.
-- A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`. Note that the retrieved files of an SCF run do not always contain the input structure file: aiida-abacus does not retrieve `STRU` for ABACUS 3.11, so such rows have no formula in the file-based report until the database provides the input structure.
+- A calculation whose structure file is missing or cannot be read keeps its energy, has no `chemical_formula` and is listed in `report_abacus_<timestamp>.txt`. Note that the retrieved files of an SCF run do not always contain the input structure file: aiida-penteract does not retrieve `STRU` for ABACUS 3.11, so such rows have no formula in the file-based report until the database provides the input structure.
 - The JSON also keeps the cell, atomic positions, forces, stress and the calculations that failed.
 
-The ABACUS logs and structure files are parsed by the `aiida-abacus` package, version 0.3.3 or newer. It is installed from a private Bitbucket repository and needs an SSH key for Bitbucket.
+ABACUS reports require the parser API from `aiida-penteract` 0.3.3. The distribution exposes the Python module `aiida_abacus`.
 
 
 ### CRYSTAL and FLEUR reports from files

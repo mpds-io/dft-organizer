@@ -24,6 +24,7 @@ try:
     parse_abacus_log("", "scf")
 except ImportError as exc:
     assert ".[abacus]" in str(exc)
+    assert "aiida-penteract" in str(exc)
     assert "3.10" in str(exc)
 else:
     raise AssertionError("Expected missing ABACUS dependency")
@@ -38,3 +39,21 @@ else:
 """],
         check=True,
     )
+
+
+def test_penteract_is_exclusive_to_abacus_extra():
+    from pathlib import Path
+
+    import pytest
+    from packaging.requirements import Requirement
+
+    tomllib = pytest.importorskip("tomllib")
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    groups = {"base": project["dependencies"], **project["optional-dependencies"]}
+    private = [
+        (group, req.name)
+        for group, dependencies in groups.items()
+        for req in map(Requirement, dependencies)
+        if req.name in {"aiida-abacus", "aiida-penteract"} or "bitbucket.org" in (req.url or "")
+    ]
+    assert private == [("abacus", "aiida-penteract")]
